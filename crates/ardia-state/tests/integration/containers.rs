@@ -370,3 +370,51 @@ fn a_container_tab_offers_no_switch_to_webkit() {
         Some(PageEngine::Chromium)
     );
 }
+
+#[test]
+fn containers_follow_the_identity_and_a_move_leaves_the_source_intact() {
+    let mut w = World::new();
+    let home = w.default_profile();
+    let side = create_work_profile(&mut w);
+    let other = create_work_profile(&mut w);
+    w.act(Action::UpdateSettings {
+        patch: ardia_state::settings::SettingsPatch::new()
+            .set("spacesEnabled", true)
+            .set("containersEnabled", true),
+        from_sync: false,
+    });
+    w.act(Action::ShareProfileData {
+        profile: side.clone(),
+        with: home.clone(),
+    });
+    w.act(Action::CreateContainer {
+        profile: side.clone(),
+        name: "School".into(),
+        color: ColorChoice::default(),
+        icon: None,
+    });
+    let school = first_container(&w, &home, "School");
+    assert_eq!(first_container(&w, &side, "School"), school);
+    let window = w.open();
+    let tab = w
+        .act(Action::OpenInContainer {
+            profile: side.clone(),
+            container: Some(school.clone()),
+            window: Some(window),
+            url: None,
+            new_window: false,
+        })
+        .tab
+        .unwrap();
+    w.act(Action::ShareProfileData {
+        profile: side.clone(),
+        with: other.clone(),
+    });
+    assert!(w.state.tabs[&tab].container_id.is_none());
+    assert_eq!(
+        w.state.profiles[&side].containers,
+        w.state.profiles[&other].containers
+    );
+    assert_eq!(first_container(&w, &home, "School"), school);
+    check_invariants(&w.state);
+}

@@ -18,12 +18,13 @@ struct Member {
 }
 
 pub(crate) fn top_app_circles(s: &BrowserState) -> Vec<Vec<ProfileId>> {
-    let mut groups: Vec<(String, Vec<ProfileId>)> = Vec::new();
+    let mut groups: Vec<(Option<String>, Vec<ProfileId>)> = Vec::new();
     for id in s.profile_order.iter() {
         let Some(p) = s.profiles.get(id) else {
             continue;
         };
-        let data = p.data_id.clone().unwrap_or_else(|| p.id.to_string());
+        let global = s.settings.spaces_enabled && p.global_top_apps;
+        let data = (!global).then(|| p.data_id.clone().unwrap_or_else(|| p.id.to_string()));
         let at = match groups.iter().position(|(d, _)| *d == data) {
             Some(at) => at,
             None => {
@@ -31,7 +32,7 @@ pub(crate) fn top_app_circles(s: &BrowserState) -> Vec<Vec<ProfileId>> {
                 groups.len() - 1
             }
         };
-        if p.share_top_apps {
+        if global || p.share_top_apps {
             groups[at].1.push(p.id.clone());
         }
     }

@@ -15,6 +15,13 @@ fn tab_profile(browser: &Browser, tab: &TabId) -> ardia_state::ProfileId {
 }
 
 fn create(browser: &Browser, cx: &mut TestAppContext, tab: &TabId, name: &str) -> ContainerId {
+    browser.act(
+        cx,
+        Action::UpdateSettings {
+            patch: ardia_state::settings::SettingsPatch::new().set("containersEnabled", true),
+            from_sync: false,
+        },
+    );
     let profile = tab_profile(browser, tab);
     browser.act(
         cx,

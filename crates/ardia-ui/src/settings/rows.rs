@@ -351,6 +351,20 @@ impl Row {
     }
 
     fn turned_on_by(&self, settings: &Settings, system: &System) -> bool {
+        if matches!(
+            self.id,
+            "profiles.containers" | "profiles.containerIndicator"
+        ) {
+            return settings.containers_enabled;
+        }
+        if settings.spaces_enabled
+            && matches!(
+                self.id,
+                "profiles.shareTopApps" | "profiles.clearBrowsingData"
+            )
+        {
+            return false;
+        }
         if matches!(self.id, "profiles.localName" | "profiles.identities") {
             return settings.spaces_enabled;
         }
@@ -1225,6 +1239,9 @@ pub const ROWS: &[Row] = &[
         .explains("Press the middle button on a page, then move the pointer to scroll. Click to stop. Takes effect after you quit and reopen Ardia.")
         .keys("autoscroll auto scroll middle click middle button wheel click scroll pan panning windows linux firefox")
         .when(MAC_ONLY, ""),
+    row("advanced.containersEnabled", Advanced, "Browsing", "Enable Containers", Toggle("containersEnabled"))
+        .explains("Keep separate sign-ins for selected tabs within a profile.")
+        .keys("containers cookies accounts"),
     row("advanced.spacesEnabled", Advanced, "Browsing", "Enable Spaces", Toggle("spacesEnabled"))
         .explains("Organise tabs into Spaces that can share a profile. Turning this off keeps all tabs and logins.")
         .keys("workspaces arc profiles spaces"),
@@ -1634,6 +1651,9 @@ mod tests {
         let mut settings = Settings::default();
         assert_eq!(Pane::visible(false).collect::<Vec<_>>(), Pane::ALL);
         assert!(!row("profiles.identities").shown(&settings));
+        assert!(!row("profiles.containers").shown(&settings));
+        settings.containers_enabled = true;
+        assert!(row("profiles.containers").shown(&settings));
         assert_eq!(row("profiles.name").pane_for(&settings), Pane::Profiles);
         settings.spaces_enabled = true;
         assert_eq!(
@@ -1641,6 +1661,10 @@ mod tests {
             [Pane::General, Pane::Spaces, Pane::Profiles]
         );
         assert!(row("profiles.identities").shown(&settings));
+        assert!(row("profiles.containers").shown(&settings));
+        assert!(!row("profiles.shareTopApps").shown(&settings));
+        settings.containers_enabled = false;
+        assert!(!row("profiles.containerIndicator").shown(&settings));
         for id in [
             "profiles.profiles",
             "profiles.name",

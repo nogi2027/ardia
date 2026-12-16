@@ -559,11 +559,15 @@ mod tests {
                 "appearance",
                 "sidebarWidth",
                 CLEAN_UP_KEY,
+                "containersEnabled",
+                "localProfileIcons",
                 "spacesEnabled",
                 "localProfileNames",
             ],
             SettingsPatch::new()
                 .set("appearance", "dark")
+                .set("containersEnabled", true)
+                .set("localProfileIcons", json!({"default":"house"}))
                 .set("spacesEnabled", true)
                 .set("localProfileNames", json!({"default": "Local only"}))
                 .set("sidebarWidth", 300.0)
@@ -577,6 +581,8 @@ mod tests {
         );
         assert!(state.settings.spaces_enabled);
         assert_eq!(state.settings.local_profile_names["default"], "Local only");
+        assert!(!values.contains_key("set:containersEnabled"));
+        assert!(!values.contains_key("set:localProfileIcons"));
         assert!(!values.contains_key("set:spacesEnabled"));
         assert!(!values.contains_key("set:localProfileNames"));
         assert!(!values.contains_key("set:sidebarWidth"));

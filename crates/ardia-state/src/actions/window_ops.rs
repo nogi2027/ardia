@@ -745,6 +745,28 @@ impl Tx<'_> {
         let mut tab_of: HashMap<String, TabId> = HashMap::new();
         let mut first_new: Option<TabId> = None;
         let mut adopted = 0u64;
+        let mut unmatched = if self.s.settings.spaces_enabled
+            && self
+                .s
+                .profiles
+                .get(profile)
+                .is_some_and(|p| p.share_top_apps || p.global_top_apps)
+        {
+            let exact: HashSet<_> = parked.tabs.iter().map(|tab| tab.id.as_str()).collect();
+            held_pins
+                .iter()
+                .filter(|(key, _)| !exact.contains(key.as_str()))
+                .filter_map(|(_, id)| self.s.tabs.get(id))
+                .filter(|tab| {
+                    crate::pin_share::is_top_app(tab)
+                        && self.s.group_of(tab.id.as_str()).is_none()
+                        && self.s.split_of(tab.id.as_str()).is_none()
+                })
+                .cloned()
+                .collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
         for parked_tab in &parked.tabs {
             if let Some(held_id) = held_pins.get(&parked_tab.id) {
                 if split_panes.contains(&parked_tab.id)
@@ -774,6 +796,27 @@ impl Tx<'_> {
                     }
                     Some(_) => {}
                 }
+                continue;
+            }
+            let saved = &parked_tab.snapshot;
+            if parked_tab.group_id.is_none()
+                && saved.pin != Some(TabPin::Row)
+                && !split_panes.contains(&parked_tab.id)
+                && let Some(index) = unmatched.iter().position(|tab| {
+                    let home = saved
+                        .pinned_url
+                        .as_deref()
+                        .filter(|url| !url.is_empty())
+                        .unwrap_or(&saved.url);
+                    pin_mirror::pin_home(tab) == home
+                        && tab.container_id == saved.container_id
+                        && tab.custom_title == saved.custom_title
+                        && tab.custom_icon == saved.custom_icon
+                        && tab.tile_letters == saved.tile_letters
+                        && tab.reopen_at_pinned_url == saved.reopen_at_pinned_url
+                })
+            {
+                unmatched.swap_remove(index);
                 continue;
             }
             let resolved_group = parked_tab

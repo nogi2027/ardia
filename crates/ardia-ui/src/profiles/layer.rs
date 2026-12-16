@@ -581,18 +581,20 @@ impl PeopleLayer {
                             .child(label),
                     )
                 }))
-                .when(spaces, |list| list.child(
-                    ListRow::new("space-new-profile",p)
-                        .label("New profile")
-                        .selected(!form.share)
-                        .height(tokens::SHARE_ROW_HEIGHT)
-                        .on_click(cx.listener(|layer,_,_,cx|layer.set_share(false,cx)))
-                        .child(radio(!form.share, RadioLook::Compact,p))
-                        .child("New profile")
-                ))
+                .when(spaces, |list| {
+                    list.child(
+                        ListRow::new("space-new-profile", p)
+                            .label("New profile")
+                            .selected(!form.share)
+                            .height(tokens::SHARE_ROW_HEIGHT)
+                            .on_click(cx.listener(|layer, _, _, cx| layer.set_share(false, cx)))
+                            .child(radio(!form.share, RadioLook::Compact, p))
+                            .child("New profile"),
+                    )
+                })
         });
         let group = group_frame(p, true, true)
-            .when(!spaces,|group|group.child(share_row))
+            .when(!spaces, |group| group.child(share_row))
             .children(group_list);
         sheet_frame(
             "create-profile",

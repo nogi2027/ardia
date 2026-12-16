@@ -14,7 +14,7 @@ pub fn owns_shared_data(state: &BrowserState, id: &ProfileId) -> bool {
     state
         .profiles
         .values()
-        .any(|p| p.data_id.as_deref() == Some(id.as_str()))
+        .any(|p| p.id != *id && p.data_id.as_deref() == Some(id.as_str()))
 }
 
 pub fn local_name(state: &BrowserState, owner: &str) -> String {

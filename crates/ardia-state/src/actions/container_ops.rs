@@ -15,6 +15,100 @@ fn container_icon(icon: Option<String>) -> Option<String> {
 }
 
 impl Tx<'_> {
+    pub(super) fn join_container_lists(&mut self) {
+        let mut groups = std::collections::BTreeMap::<String, Vec<ProfileId>>::new();
+        for id in self.s.profile_order.iter() {
+            if let Some(key) = crate::profile_circles::data_of(self.s, id) {
+                groups.entry(key).or_default().push(id.clone());
+            }
+        }
+        if groups.values().all(|group| group.len() < 2) {
+            return;
+        }
+        let used: HashSet<_> = self
+            .s
+            .tabs
+            .values()
+            .filter_map(|tab| tab.container_id.clone())
+            .chain(
+                self.s
+                    .closed
+                    .snapshots()
+                    .filter_map(|tab| tab.container_id.clone()),
+            )
+            .chain(self.s.persisted.parked_pins.values().flat_map(|park| {
+                park.tabs
+                    .iter()
+                    .filter_map(|tab| tab.snapshot.container_id.clone())
+            }))
+            .collect();
+        for (owner, mut group) in groups {
+            if group.len() < 2 {
+                continue;
+            }
+            group.sort_by_key(|id| id.as_str() != owner);
+            let mut merged = Vec::<Container>::new();
+            let mut seen = HashSet::new();
+            for member in &group {
+                let source = &self.s.profiles[member];
+                let presets = crate::profiles::default_containers(member);
+                for c in &source.containers {
+                    if !seen.insert(c.id.clone()) {
+                        continue;
+                    }
+                    if presets.contains(c)
+                        && !used.contains(&c.id)
+                        && merged.iter().any(|other| other.name == c.name)
+                    {
+                        continue;
+                    }
+                    merged.push(c.clone());
+                }
+            }
+            for member in group {
+                if self.s.profiles[&member].containers != merged {
+                    self.container_profile_mut(&member)
+                        .unwrap()
+                        .containers
+                        .clone_from(&merged);
+                    self.note_containers(&member);
+                }
+            }
+        }
+    }
+
+    pub(super) fn adopt_containers(&mut self, id: &ProfileId, with: &ProfileId) {
+        let containers = self.s.profiles[with].containers.clone();
+        self.container_profile_mut(id).unwrap().containers = containers;
+        let moved: Vec<_> = self
+            .s
+            .tabs
+            .values()
+            .filter(|t| t.profile_id == *id && t.container_id.is_some())
+            .map(|t| t.id.clone())
+            .collect();
+        for tab in moved {
+            if let Some(t) = self.tab_mut(&tab) {
+                t.container_id = None;
+            }
+        }
+    }
+
+    fn publish_containers(&mut self, profile: &ProfileId) {
+        self.note_containers(profile);
+        if !self.s.settings.spaces_enabled {
+            return;
+        }
+        let containers = self.s.profiles[profile].containers.clone();
+        for sibling in crate::profile_circles::sharing_profiles(self.s, profile) {
+            self.container_profile_mut(&sibling)
+                .unwrap()
+                .containers
+                .clone_from(&containers);
+            self.note_containers(&sibling);
+        }
+    }
+
     pub(super) fn owned_container(
         &self,
         profile: &ProfileId,
@@ -80,7 +174,7 @@ impl Tx<'_> {
                 color,
                 icon: container_icon(icon),
             });
-        self.note_containers(profile);
+        self.publish_containers(profile);
         Ok(())
     }
 
@@ -102,7 +196,7 @@ impl Tx<'_> {
         target.name = name;
         target.color = color;
         target.icon = container_icon(icon);
-        self.note_containers(profile);
+        self.publish_containers(profile);
         Ok(())
     }
 
@@ -116,11 +210,18 @@ impl Tx<'_> {
             return Err(ActionError::NoContainer(container.to_string()));
         }
         owner.containers.retain(|c| c.id != *container);
+        let affected = if self.s.settings.spaces_enabled {
+            crate::profile_circles::shared_with(self.s, profile)
+        } else {
+            vec![profile.clone()]
+        };
         let stranded: Vec<TabId> = self
             .s
             .tabs
             .values()
-            .filter(|t| t.profile_id == *profile && t.container_id.as_ref() == Some(container))
+            .filter(|t| {
+                affected.contains(&t.profile_id) && t.container_id.as_ref() == Some(container)
+            })
             .map(|t| t.id.clone())
             .collect();
         for id in &stranded {
@@ -130,7 +231,8 @@ impl Tx<'_> {
             }
         }
         let left_in = |snapshot: &TabSnapshot| {
-            snapshot.profile_id == *profile && snapshot.container_id.as_ref() == Some(container)
+            affected.contains(&snapshot.profile_id)
+                && snapshot.container_id.as_ref() == Some(container)
         };
         if self.s.closed.snapshots().any(left_in) {
             for snapshot in self.closed_mut().snapshots_mut() {
@@ -155,7 +257,7 @@ impl Tx<'_> {
             }
             self.out.changes.note(Topics::PINS, false);
         }
-        self.note_containers(profile);
+        self.publish_containers(profile);
         Ok(())
     }
 

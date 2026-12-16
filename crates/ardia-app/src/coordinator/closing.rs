@@ -72,7 +72,10 @@ impl AppCoordinator {
                 s.tabs
                     .values()
                     .filter(|listed| {
-                        listed.profile_id == *profile
+                        (listed.profile_id == *profile
+                            || (s.settings.spaces_enabled
+                                && s.engine_profile(&listed.profile_id)
+                                    == s.engine_profile(profile)))
                             && listed.container_id.as_ref() == Some(container)
                     })
                     .map(|listed| listed.id.clone())

@@ -284,7 +284,8 @@ pub fn session_from_doc(mut doc: Map<String, Value>, options: LoadOptions) -> (S
         &mut settings_meta,
         options.retired_defaults_wait_for_sync,
     );
-    let settings = Settings::from_value(Some(&Value::Object(settings_fields)));
+    let infer_containers = !settings_fields.contains_key("containersEnabled");
+    let mut settings = Settings::from_value(Some(&Value::Object(settings_fields)));
     let sidebar_against_setting = Value::Bool(settings.auto_hide_tabs);
     let windows_against_auto_hide_tabs = windows
         .iter()
@@ -387,6 +388,15 @@ pub fn session_from_doc(mut doc: Map<String, Value>, options: LoadOptions) -> (S
             .flat_map(|park| park.tabs.iter_mut().map(|parked| &mut parked.snapshot)),
     ) {
         owned_container(&snapshot.profile_id, &mut snapshot.container_id);
+    }
+    if infer_containers {
+        settings.containers_enabled = profiles.values().any(|p| {
+            !p.containers.is_empty() && p.containers != crate::profiles::default_containers(&p.id)
+        }) || tabs.iter().any(|t| t.container_id.is_some())
+            || closed.snapshots().any(|t| t.container_id.is_some())
+            || parked_pins
+                .values()
+                .any(|park| park.tabs.iter().any(|t| t.snapshot.container_id.is_some()));
     }
     dropped += parked_listed - parked_pins.len();
     let keyed = |listed: usize, kept: usize, dropped: &mut usize| *dropped += listed - kept;
@@ -1078,6 +1088,30 @@ mod tests {
                 icon: None,
             })
         );
+    }
+
+    #[test]
+    fn containers_follow_existing_usage_unless_explicitly_disabled() {
+        let mut doc = sample();
+        let enabled = |doc: &Value| {
+            session_from_doc(doc.as_object().unwrap().clone(), LoadOptions::default())
+                .0
+                .settings
+                .containers_enabled
+        };
+        doc["profiles"]["default"]["containers"] = json!(Profile::default_profile().containers);
+        assert!(!enabled(&doc));
+        doc["tabs"][0]["containerId"] = json!("default-work");
+        assert!(enabled(&doc));
+        doc["settings"]["containersEnabled"] = json!(false);
+        assert!(!enabled(&doc));
+        doc["settings"]
+            .as_object_mut()
+            .unwrap()
+            .remove("containersEnabled");
+        doc["tabs"][0]["containerId"] = Value::Null;
+        doc["profiles"]["default"]["containers"][0]["name"] = json!("School");
+        assert!(enabled(&doc));
     }
 
     #[test]

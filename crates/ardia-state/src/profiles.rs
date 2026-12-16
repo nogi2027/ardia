@@ -297,6 +297,12 @@ pub struct Profile {
     #[serde(
         default,
         skip_serializing_if = "json::is_false",
+        deserialize_with = "json::true_flag"
+    )]
+    pub global_top_apps: bool,
+    #[serde(
+        default,
+        skip_serializing_if = "json::is_false",
         serialize_with = "json::serialize_true",
         deserialize_with = "json::true_flag"
     )]
@@ -336,6 +342,7 @@ impl Profile {
             seen_color: Some(ColorChoice::Preset(color)),
             pinned_collapsed: None,
             share_top_apps: false,
+            global_top_apps: false,
             sync_tabs: false,
             password_manager: None,
             containers,

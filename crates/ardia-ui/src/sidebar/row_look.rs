@@ -430,6 +430,9 @@ pub struct ContainerMark {
 }
 
 pub fn container_of<'a>(state: &'a BrowserState, tab: &Tab) -> Option<&'a Container> {
+    if !state.settings.containers_enabled {
+        return None;
+    }
     let id = tab.container_id.as_ref()?;
     state
         .profile(tab.profile_id.as_str())?

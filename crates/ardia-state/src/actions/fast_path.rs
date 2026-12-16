@@ -63,7 +63,9 @@ impl BrowserState {
                             .all(|id| !self.groups[id].collapsed))
             })
             && ((self.persisted.top_apps_merged.is_empty()
-                && !self.profiles.values().any(|p| p.share_top_apps))
+                && !self.profiles.values().any(|p| {
+                    p.share_top_apps || (self.settings.spaces_enabled && p.global_top_apps)
+                }))
                 || self.persisted.top_apps_merged == top_app_mirror::circles_key(self))
     }
 

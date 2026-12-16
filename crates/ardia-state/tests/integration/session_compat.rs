@@ -67,6 +67,10 @@ fn launch_stamped(doc: &Value, state: &ardia_state::state::BrowserState) -> Valu
         ] {
             settings.entry(key).or_insert(value);
         }
+        settings.entry("spacesEnabled").or_insert(json!(false));
+        settings.entry("containersEnabled").or_insert(json!(true));
+        settings.entry("localProfileNames").or_insert(json!({}));
+        settings.entry("localProfileIcons").or_insert(json!({}));
         settings
             .entry("tabStripMode")
             .or_insert_with(|| json!("classic"));
@@ -110,6 +114,8 @@ fn a_real_shaped_session_loads_whole_and_saves_back_unchanged() {
     assert_eq!(state.tabs.len(), doc["tabs"].as_array().unwrap().len());
     assert_eq!(state.groups.len(), 9);
     assert_eq!(state.profiles.len(), 4);
+    assert!(state.settings.containers_enabled);
+    assert!(!state.settings.spaces_enabled);
     assert!(
         state
             .groups

@@ -3280,7 +3280,9 @@ pub fn rename_sheet(view: &SettingsWindowView) -> AnyElement {
             "settings:sheetClose",
         ))))
         .child(dialog_title(
-            if view.rename_owner.is_none() && view.state.settings.spaces_enabled {
+            if view.creating_identity.is_some() {
+                "New Profile"
+            } else if view.rename_owner.is_none() && view.state.settings.spaces_enabled {
                 "Rename Space"
             } else {
                 "Rename Profile"
@@ -3306,11 +3308,19 @@ pub fn rename_sheet(view: &SettingsWindowView) -> AnyElement {
                 div()
                     .debug_selector(|| "rename-save".into())
                     .child(
-                        PushButton::new("rename-save", "Rename", &p)
-                            .kind(ButtonKind::Primary)
-                            .on_click(view.emit.click(Msg::Command(SharedString::new_static(
-                                "settings:renameSave",
-                            )))),
+                        PushButton::new(
+                            "rename-save",
+                            if view.creating_identity.is_some() {
+                                "Create"
+                            } else {
+                                "Rename"
+                            },
+                            &p,
+                        )
+                        .kind(ButtonKind::Primary)
+                        .on_click(view.emit.click(Msg::Command(SharedString::new_static(
+                            "settings:renameSave",
+                        )))),
                     )
                     .into_any_element(),
             ],
@@ -3657,9 +3667,11 @@ fn page_plan(
                 *after_header = false;
             }
         };
-    for row in
-        rows::ROWS.iter().filter(|row| row.pane_for(settings) == pane && row.shown_in(settings, system) && !row.inside_sync_section())
-    {
+    for row in rows::ROWS.iter().filter(|row| {
+        row.pane_for(settings) == pane
+            && row.shown_in(settings, system)
+            && !row.inside_sync_section()
+    }) {
         let destination = Preferences::for_row(row);
         if destination != page {
             if page.is_none()
@@ -3862,8 +3874,12 @@ pub(super) fn page_blocks(
                                     shown.push(crate::settings::extras::setup_code_row(view));
                                 }
                                 match row.id {
-                                    "profiles.icon" if pane == Pane::Spaces => shown
-                                        .extend(crate::settings::profiles::space_owner_row(view)),
+                                    "profiles.localName" => {
+                                        shown.extend(crate::settings::profiles::identity_rows(view))
+                                    }
+                                    "profiles.icon" if pane == Pane::Spaces => {
+                                        shown.extend(crate::settings::profiles::space_rows(view))
+                                    }
                                     "profiles.icon" => shown
                                         .extend(crate::settings::profiles::shared_data_rows(view)),
                                     "profiles.syncThisProfile" => {

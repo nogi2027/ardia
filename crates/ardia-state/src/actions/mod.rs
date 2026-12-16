@@ -56,7 +56,7 @@ mod tab_mirror;
 mod tab_ops;
 mod tidy_ops;
 mod tile_folders;
-mod top_app_mirror;
+pub(crate) mod top_app_mirror;
 mod window_ops;
 mod window_placement;
 
@@ -1050,6 +1050,10 @@ impl BrowserState {
             .map(|w| (w.id.clone(), w.profile_id.clone()))
             .collect();
         let mut tx = Tx::new(&mut self, now, &ids);
+        if tx.s.settings.spaces_enabled {
+            tx.join_container_lists();
+            tx.update_local_profile_names();
+        }
         for (window, profile) in &active_windows {
             if tx.s.persisted.parked_pins.contains_key(profile) {
                 tx.adopt_parked_pins(window, profile);
