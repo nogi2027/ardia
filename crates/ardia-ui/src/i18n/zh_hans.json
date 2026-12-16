@@ -1,4 +1,8 @@
 {
+ "Spaces with this profile share logins, history and bookmarks. Its name stays on this device.": "使用此个人资料的空间共用登录状态、历史记录和书签。名称仅保存在此设备上。",
+ "Organise tabs into Spaces that can share a profile. Turning this off keeps all tabs and logins.": "按空间整理标签页。多个空间可以使用同一个个人资料。关闭后会保留所有标签页和登录状态。",
+ "Profile on this device": "此设备上的个人资料",
+ "Enable Spaces": "启用空间",
  "A closed tab group": "已关闭的标签页组",
  "A deleted profile": "已删除的个人资料",
  "Add Container…": "添加容器…",

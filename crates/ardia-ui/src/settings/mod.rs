@@ -223,6 +223,7 @@ pub struct SettingsWindowView {
     blocker_outage_noted: bool,
     last_blocker: Option<crate::site::model::ContentBlockerView>,
     pub(crate) rename_input: Entity<TextInput>,
+    pub(crate) rename_owner: Option<String>,
     pub(crate) rename_sheet: Option<ardia_state::ProfileId>,
     pub(crate) container_name: Entity<TextInput>,
     pub(crate) container_sheet: Option<containers::ContainerSheet>,
@@ -450,6 +451,7 @@ impl SettingsWindowView {
             blocker_outage_noted: false,
             last_blocker,
             rename_input,
+            rename_owner: None,
             rename_sheet: None,
             container_name,
             container_sheet: None,
@@ -504,7 +506,9 @@ impl SettingsWindowView {
     }
 
     fn sync_theme_key_look(&mut self, cx: &mut Context<Self>) {
-        let active = self.window_active && self.pane == Pane::Profiles && self.sub.detail.is_none();
+        let active = self.window_active
+            && self.pane == Pane::workspace(self.state.settings.spaces_enabled)
+            && self.sub.detail.is_none();
         crate::window::set_theme_key_look_hold(active, &mut self.holding_theme_key_look, cx);
     }
 
@@ -724,7 +728,11 @@ impl SettingsWindowView {
             if pane == Pane::General {
                 self.host.sync_command(crate::host::SyncCommand::Refresh);
             }
-            self.pane = pane;
+            self.pane = if pane == Pane::Spaces {
+                Pane::workspace(self.state.settings.spaces_enabled)
+            } else {
+                pane
+            };
             if let Some(profile) = profile.filter(|id| self.state.profile(id.as_str()).is_some()) {
                 self.profile = Some(profile);
             }
@@ -835,8 +843,8 @@ impl SettingsWindowView {
         let Some(row) = panes::result_rows(self).get(self.selected_result).copied() else {
             return;
         };
-        if self.previewing && row.pane != self.pane {
-            self.pane = row.pane;
+        if self.previewing && row.pane_for(&self.state.settings) != self.pane {
+            self.pane = row.pane_for(&self.state.settings);
             self.menu = None;
             self.history.forward.clear();
         }
@@ -850,8 +858,8 @@ impl SettingsWindowView {
             return;
         };
         let destination = subpages::Preferences::for_row(row).map(subpages::Detail::Preferences);
-        if self.pane != row.pane || self.sub.detail != destination {
-            self.go_to(row.pane, cx);
+        if self.pane != row.pane_for(&self.state.settings) || self.sub.detail != destination {
+            self.go_to(row.pane_for(&self.state.settings), cx);
             if destination.is_some() {
                 self.visit_detail(destination, cx);
             }
@@ -865,7 +873,7 @@ impl SettingsWindowView {
         self.flash = Some(row.id);
         self.flash_at = Some(flash_at);
         if let Some(index) =
-            panes::block_index(&self.state.settings, &self.system, row.pane, row.id)
+            panes::block_index(&self.state.settings, &self.system, row.pane_for(&self.state.settings), row.id)
         {
             let room = reveal_highlight::reveal_outset();
             self.scroll.scroll_to_item_with_insets(
@@ -1065,6 +1073,9 @@ impl SettingsWindowView {
     fn sync(&mut self, topics: Topics, window: &mut Window, cx: &mut Context<Self>) {
         let shown_before = panes::selected_profile(self);
         self.state = crate::store_link::utility_snapshot(self.host.store());
+        if self.pane == Pane::Spaces && !self.state.settings.spaces_enabled {
+            self.pane = Pane::Profiles;
+        }
         crate::settings::general_subpages::follow_filters_profile(self, cx);
         if topics.intersects(Topics::FOCUS)
             && shown_before.is_some()
@@ -1214,6 +1225,7 @@ impl SettingsWindowView {
     }
 
     fn close_sheets(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.rename_owner = None;
         self.rename_sheet = None;
         self.site_sheet = SiteSheet::Closed;
         self.container_sheet = None;
@@ -1242,11 +1254,14 @@ impl SettingsWindowView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let name = self
-            .state
-            .profile(profile.as_str())
-            .map(|p| p.name.clone())
-            .unwrap_or_default();
+        let name = if let Some(owner) = &self.rename_owner {
+            ardia_state::profile_circles::local_name(&self.state, owner)
+        } else {
+            self.state
+                .profile(profile.as_str())
+                .map(|p| p.name.clone())
+                .unwrap_or_default()
+        };
         self.rename_sheet = Some(profile);
         self.rename_input
             .update(cx, |input, cx| input.set_text(name, true, cx));
@@ -1261,7 +1276,20 @@ impl SettingsWindowView {
             return;
         };
         let name = self.rename_input.read(cx).text().trim().to_owned();
-        if !name.is_empty() {
+        if let Some(owner) = self.rename_owner.take() {
+            if !name.is_empty()
+                && ardia_state::profile_circles::data_of(&self.state, &profile).as_ref()
+                    == Some(&owner)
+            {
+                let mut names = self.state.settings.local_profile_names.clone();
+                names.insert(owner, name);
+                self.host.dispatch(Action::UpdateSettings {
+                    patch: ardia_state::settings::SettingsPatch::new()
+                        .set("localProfileNames", names),
+                    from_sync: false,
+                });
+            }
+        } else if !name.is_empty() {
             self.host.dispatch(Action::UpdateProfile {
                 profile,
                 patch: ardia_state::ProfilePatch {
@@ -1297,7 +1325,9 @@ impl SettingsWindowView {
             })
             .collect();
         let is_default = self.state.settings.default_profile_id == profile.as_str();
-        let only = self.state.profile_order.len() <= 1;
+        let spaces = self.state.settings.spaces_enabled;
+        let only = self.state.profile_order.len() <= 1
+            || (spaces && ardia_state::profile_circles::owns_shared_data(&self.state, &profile));
         let items = vec![
             NativeMenuItem::new("rename", "Rename…", "pencil"),
             NativeMenuItem::new(
@@ -1320,10 +1350,36 @@ impl SettingsWindowView {
             items.push(NativeMenuItem::separator());
         }
         items.extend([
-            NativeMenuItem::new("details", "Show Profile Details", "info.circle"),
-            NativeMenuItem::new("default", "Make Default Profile", "star").enabled(!is_default),
+            NativeMenuItem::new(
+                "details",
+                if spaces {
+                    "Show Space Details"
+                } else {
+                    "Show Profile Details"
+                },
+                "info.circle",
+            ),
+            NativeMenuItem::new(
+                "default",
+                if spaces {
+                    "Make Default Space"
+                } else {
+                    "Make Default Profile"
+                },
+                "star",
+            )
+            .enabled(!is_default),
             NativeMenuItem::separator(),
-            NativeMenuItem::new("delete", "Delete Profile…", "trash").enabled(!only),
+            NativeMenuItem::new(
+                "delete",
+                if spaces {
+                    "Delete Space…"
+                } else {
+                    "Delete Profile…"
+                },
+                "trash",
+            )
+            .enabled(!only),
         ]);
         let trigger = gpui::Bounds::new(window.mouse_position(), gpui::Size::default());
         let choice = fitted_menu::Popup::show(
@@ -1647,14 +1703,23 @@ impl SettingsWindowView {
         match msg {
             Msg::SettingsPane(index) => {
                 self.stop_recording(cx);
-                if let Some(pane) = Pane::ALL.get(index) {
-                    self.go_to(*pane, cx);
+                if let Some(pane) = Pane::visible(self.state.settings.spaces_enabled)
+                    .find(|pane| pane.index() == index)
+                {
+                    self.go_to(pane, cx);
                 }
                 cx.notify();
             }
             Msg::OpenSettingsUrl { url, profile } => self.open_url(url, profile, cx),
             Msg::Recording(id) => self.record(id, window, cx),
             Msg::Command(id) => self.run_command(&id, window, cx),
+            Msg::People(crate::profiles::layer::PeopleMsg::CreateProfile)
+                if self.state.settings.spaces_enabled =>
+            {
+                let profile = panes::selected_profile(self);
+                self.people
+                    .update(cx, |layer, cx| layer.create_space(profile, window, cx));
+            }
             Msg::People(msg) => self
                 .people
                 .update(cx, |layer, cx| layer.handle(msg, window, cx)),
@@ -1878,6 +1943,16 @@ impl SettingsWindowView {
                 cx.notify();
             }
             "settings:resetShortcuts" => self.confirm_shortcut_reset(window, cx),
+            "settings:renameIdentity" => {
+                if self.state.settings.spaces_enabled
+                    && let Some(profile) = panes::selected_profile(self)
+                    && let Some(owner) =
+                        ardia_state::profile_circles::data_of(&self.state, &profile)
+                {
+                    self.rename_owner = Some(owner);
+                    self.open_rename(profile, window, cx);
+                }
+            }
             "settings:deleteProfile" => self.confirm_delete_profile(window, cx),
             other if other.starts_with("settings:hoverShortcut:") => {
                 let rest = &other["settings:hoverShortcut:".len()..];
@@ -2284,10 +2359,11 @@ impl SettingsWindowView {
             .flex()
             .flex_col()
             .gap(px(space::XXS))
-            .children(Pane::ALL.iter().enumerate().map(|(index, pane)| {
+            .children(Pane::visible(self.state.settings.spaces_enabled).map(|pane| {
+                let index = pane.index();
                 let row = ListRow::new(("settings-pane", index), &p)
                     .label(pane.label())
-                    .selected(*pane == self.pane)
+                    .selected(pane == self.pane)
                     .height(PANE_ROW_HEIGHT)
                     .on_press_in(self.emit.on(Msg::SettingsPane(index)))
                     .child(
@@ -2419,10 +2495,16 @@ impl SettingsWindowView {
             let primary = p.text;
             let secondary = p.text_secondary;
             let section = crate::i18n::t(row.section);
-            let place = if row.section != row.title && row.section != row.pane.title() {
-                format!("{} \u{203a} {}", row.pane.label(), section)
+            let place = if row.section != row.title
+                && row.section != row.pane_for(&self.state.settings).title()
+            {
+                format!(
+                    "{} \u{203a} {}",
+                    row.pane_for(&self.state.settings).label(),
+                    section
+                )
             } else {
-                row.pane.label().to_owned()
+                row.pane_for(&self.state.settings).label().to_owned()
             };
             let needs = (!row.shown_in(settings, &self.system) && !row.needs.is_empty())
                 .then(|| crate::primitives::fade_label::without_orphan(crate::i18n::t(row.needs)));
@@ -2435,7 +2517,7 @@ impl SettingsWindowView {
                         SharedString::from(format!("settings-result:{}", row.id)),
                         &p,
                     )
-                    .label(rows::shown_keys(row.title))
+                    .label(panes::title_of(self, row))
                     .selected(selected)
                     .on_click(self.emit.click(Msg::Command(SharedString::from(format!(
                         "{REVEAL_COMMAND}{}",
@@ -2455,10 +2537,10 @@ impl SettingsWindowView {
                                     .text_size(px(crate::primitives::tokens::type_size::body()))
                                     .text_color(primary)
                                     .child(
-                                        gpui::StyledText::new(rows::shown_keys(row.title))
+                                        gpui::StyledText::new(panes::title_of(self, row))
                                             .with_highlights(
                                                 rows::match_ranges(
-                                                    &rows::shown_keys(row.title),
+                                                    &panes::title_of(self, row),
                                                     &self.query,
                                                 )
                                                 .into_iter()
@@ -2473,7 +2555,7 @@ impl SettingsWindowView {
                                     .child({
                                         let offset = place.len().saturating_sub(section.len());
                                         let marks: Vec<_> = if place.ends_with(section)
-                                            && place.len() > row.pane.label().len()
+                                            && place.len() > row.pane_for(&self.state.settings).label().len()
                                         {
                                             rows::match_ranges(section, &self.query)
                                                 .into_iter()

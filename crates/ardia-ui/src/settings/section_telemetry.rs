@@ -25,7 +25,7 @@ pub fn claim_open_asked() -> Option<Instant> {
 pub fn section_id(pane: Pane) -> &'static str {
     match pane {
         Pane::General => "general",
-        Pane::Profiles => "profiles",
+        Pane::Profiles | Pane::Spaces => "profiles",
         Pane::Tabs => "tabs",
         Pane::Appearance => "appearance",
         Pane::Automations => "automations",

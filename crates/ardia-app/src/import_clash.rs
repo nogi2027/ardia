@@ -161,6 +161,12 @@ impl AppCoordinator {
             .clone()
             .unwrap_or_else(|| state.last_active_profile());
         plan.target = Some(target.clone());
+        if state.settings.spaces_enabled
+            && plan.source_id == "arc"
+            && plan.kinds.iter().any(|kind| kind == "spaces")
+        {
+            return self.apply_import(run, &cancel, plan, read, consent);
+        }
         let asking = read
             .as_ref()
             .map(|read| clashes(&state, &destination_names(zen, read), &target))

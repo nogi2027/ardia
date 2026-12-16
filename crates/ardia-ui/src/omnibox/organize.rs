@@ -172,7 +172,14 @@ const DEFS: &[Def] = &[
     Def {
         id: "profile:moveTab",
         icon: "person.crop.circle",
-        title: |_| "Move Tab to Profile…".into(),
+        title: |c| {
+            if c.state.settings.spaces_enabled {
+                "Move Tab to Space…"
+            } else {
+                "Move Tab to Profile…"
+            }
+            .into()
+        },
         keywords: &[
             "move tab",
             "move to profile",
@@ -184,14 +191,28 @@ const DEFS: &[Def] = &[
     Def {
         id: "profile:rename",
         icon: "pencil",
-        title: |_| "Rename Profile…".into(),
+        title: |c| {
+            if c.state.settings.spaces_enabled {
+                "Rename Space…"
+            } else {
+                "Rename Profile…"
+            }
+            .into()
+        },
         keywords: &["rename profile", "rename space", "profile name"],
         shows: in_profiles,
     },
     Def {
         id: "profile:edit",
         icon: "person.2",
-        title: |_| "Edit Profiles…".into(),
+        title: |c| {
+            if c.state.settings.spaces_enabled {
+                "Edit Spaces…"
+            } else {
+                "Edit Profiles…"
+            }
+            .into()
+        },
         keywords: &[
             "manage profiles",
             "reorder profiles",
@@ -272,7 +293,12 @@ pub fn organize_actions(state: &BrowserState, window: Option<&str>) -> Vec<Comma
         }
         out.push(CommandAction {
             id: MOVE_TAB_TO_NEW_PROFILE.to_owned(),
-            title: "Move Tab to New Profile".into(),
+            title: if state.settings.spaces_enabled {
+                "Move Tab to New Space"
+            } else {
+                "Move Tab to New Profile"
+            }
+            .into(),
             keywords: words(&["move tab", "new profile", "new space"]),
             hint: None,
             icon: Some(MOVE_TO_NEW_PROFILE_ICON.to_owned()),
@@ -431,7 +457,10 @@ pub fn run(state: &BrowserState, window: &str, id: &str) -> Option<Run> {
                 .window(window)
                 .map(|w| {
                     vec![Msg::SettingsTo(
-                        crate::settings::SettingsDestination::profile(w.profile_id.clone()),
+                        crate::settings::SettingsDestination::workspace(
+                            w.profile_id.clone(),
+                            state.settings.spaces_enabled,
+                        ),
                     )]
                 })
                 .unwrap_or_default(),

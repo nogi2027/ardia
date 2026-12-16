@@ -177,6 +177,57 @@ fn arc_plan(spaces: &[&str]) -> ImportPlan {
 }
 
 #[test]
+fn arc_spaces_keep_three_local_identities_across_five_spaces() {
+    let app = coordinator(|_| {});
+    let _ = app.dispatch_quietly(ardia_state::Action::UpdateSettings {
+        patch: ardia_state::settings::SettingsPatch::new().set("spacesEnabled", true),
+        from_sync: false,
+    });
+    let read = [
+        ["Home", "Study"].as_slice(),
+        &["Work", "Study"],
+        &["Travel"],
+    ]
+    .iter()
+    .enumerate()
+    .map(|(index, names)| ReadProfile {
+        name: format!("Source {index}"),
+        spaces: Some(Ok(names
+            .iter()
+            .map(|name| SpaceSuggestion {
+                id: format!("{index}-{name}"),
+                name: (*name).to_owned(),
+                profile_id: index.to_string(),
+                ..Default::default()
+            })
+            .collect())),
+        ..Default::default()
+    })
+    .collect();
+    apply(&app, arc_plan(&[]), read);
+    let state = app.store().snapshot();
+    let ids = &state.profile_order;
+    assert_eq!(ids.len(), 5);
+    let owners: Vec<_> = ids.iter().map(|id| state.engine_profile(id)).collect();
+    assert_eq!(owners[0], owners[1]);
+    assert_eq!(owners[2], owners[3]);
+    assert_eq!(owners.iter().collect::<HashSet<_>>().len(), 3);
+    assert_eq!(
+        state
+            .settings
+            .local_profile_names
+            .values()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+        [
+            "Unnamed Profile 1",
+            "Unnamed Profile 2",
+            "Unnamed Profile 3"
+        ]
+    );
+}
+
+#[test]
 fn arc_spaces_become_profiles_with_their_pinned_and_open_tabs() {
     let home = fixture("home");
     let sidebar =

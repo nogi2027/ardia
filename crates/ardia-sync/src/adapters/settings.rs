@@ -555,9 +555,17 @@ mod tests {
     #[test]
     fn only_chosen_synced_settings_publish_with_the_old_record_shape() {
         let state = state_with(
-            &["appearance", "sidebarWidth", CLEAN_UP_KEY],
+            &[
+                "appearance",
+                "sidebarWidth",
+                CLEAN_UP_KEY,
+                "spacesEnabled",
+                "localProfileNames",
+            ],
             SettingsPatch::new()
                 .set("appearance", "dark")
+                .set("spacesEnabled", true)
+                .set("localProfileNames", json!({"default": "Local only"}))
                 .set("sidebarWidth", 300.0)
                 .set(CLEAN_UP_KEY, 90.0),
         );
@@ -567,6 +575,10 @@ mod tests {
             values.get("set:cleanUpInactiveTabsAfterHours"),
             Some(&json!({ "v": 1.5 }))
         );
+        assert!(state.settings.spaces_enabled);
+        assert_eq!(state.settings.local_profile_names["default"], "Local only");
+        assert!(!values.contains_key("set:spacesEnabled"));
+        assert!(!values.contains_key("set:localProfileNames"));
         assert!(!values.contains_key("set:sidebarWidth"));
         assert_eq!(values.len(), 2);
     }

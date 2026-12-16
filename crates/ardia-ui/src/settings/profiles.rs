@@ -135,6 +135,18 @@ pub fn description(view: &SettingsWindowView, id: &str) -> Option<String> {
         } else {
             "History, cookies, site data and cached files for this profile.".to_owned()
         }),
+        "profiles.deleteProfile" if state.settings.spaces_enabled => Some(
+            if state.profile_order.len() <= 1 {
+                "You can't delete your only Space."
+            } else if profile_circles::owns_shared_data(state, &profile) {
+                "Other Spaces depend on this Space for their browsing data. Remove them first."
+            } else if sharing {
+                "Removes this Space and its tabs. Your profile stays."
+            } else {
+                "Also removes the profile and all its browsing data."
+            }
+            .to_owned(),
+        ),
         "profiles.deleteProfile" => Some(if state.profile_order.len() <= 1 {
             "You can't delete your only profile.".to_owned()
         } else if sharing {
@@ -282,6 +294,74 @@ pub fn icon_control(view: &SettingsWindowView) -> AnyElement {
         .into_any_element()
 }
 
+pub fn space_owner_row(view: &SettingsWindowView) -> Option<AnyElement> {
+    let id = selected_profile(view)?;
+    let owner = profile_circles::data_of(&view.state, &id)?;
+    let name = profile_circles::local_name(&view.state, &owner);
+    let manage = PushButton::new("manage-space-profile", "Manage…", &view.look.p).on_click(
+        view.emit
+            .click(Msg::SettingsPane(super::rows::Pane::Profiles.index())),
+    );
+    Some(extra_row(
+        &view.look.p,
+        "space-profile".into(),
+        None,
+        "Profile".into(),
+        None,
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(name)
+                .child(manage)
+                .into_any_element(),
+        ),
+    ))
+}
+
+fn identity_list(view: &SettingsWindowView) -> AnyElement {
+    let state = &view.state;
+    let current = selected_profile(view).and_then(|id| profile_circles::data_of(state, &id));
+    let p = &view.look.p;
+    let groups = crate::profiles::data_groups(state);
+    div()
+        .mt(px(BAR_TOP))
+        .children(groups.into_iter().map(|group| {
+            let owner = group.data_id;
+            let id = group
+                .profile_ids
+                .iter()
+                .find(|id| id.as_str() == owner)
+                .unwrap_or(&group.profile_ids[0]);
+            let selected = current.as_deref() == Some(&owner);
+            let count = group.profile_ids.len();
+            let button = PushButton::new(
+                SharedString::from(format!("identity-select:{owner}")),
+                if selected { "Selected" } else { "Select" },
+                p,
+            )
+            .disabled(selected)
+            .on_click(
+                view.emit
+                    .click(Msg::Command(format!("settings:profile:{id}").into())),
+            );
+            extra_row(
+                p,
+                format!("identity:{owner}"),
+                None,
+                profile_circles::local_name(state, &owner).into(),
+                Some(if count == 1 {
+                    "1 Space".to_owned()
+                } else {
+                    format!("{count} Spaces")
+                }),
+                Some(button.into_any_element()),
+            )
+        }))
+        .into_any_element()
+}
+
 pub fn shared_data_rows(view: &SettingsWindowView) -> Vec<AnyElement> {
     let p = view.look.p;
     let Some(profile) = selected_profile(view) else {
@@ -382,7 +462,7 @@ pub fn sync_tab_rows(view: &SettingsWindowView) -> Vec<AnyElement> {
         None,
         SharedString::new_static(crate::i18n::t("Sync All Open Tabs")),
         Some(
-            if tabs_type {
+            if tabs_type && view.state.settings.spaces_enabled {crate::i18n::t("Sync all tabs in this Space across your devices.")} else if tabs_type {
                 crate::i18n::t(
                     "Every open tab in this profile, not just pinned ones, is the same on all your devices.",
                 )
@@ -397,8 +477,16 @@ pub fn sync_tab_rows(view: &SettingsWindowView) -> Vec<AnyElement> {
 
 pub fn share_top_apps_rows(view: &SettingsWindowView) -> Vec<AnyElement> {
     let p = view.look.p;
-    profile_circles::data_sharing_profile_ids(&view.state)
-        .into_iter()
+    let spaces = view.state.settings.spaces_enabled;
+    let ids = if spaces {
+        selected_profile(view)
+            .into_iter()
+            .filter(|id| !profile_circles::sharing_profiles(&view.state, id).is_empty())
+            .collect()
+    } else {
+        profile_circles::data_sharing_profile_ids(&view.state)
+    };
+    ids.into_iter()
         .filter_map(|id| {
             let found = view.state.profile(id.as_str())?;
             let on = found.share_top_apps;
@@ -424,7 +512,7 @@ pub fn share_top_apps_rows(view: &SettingsWindowView) -> Vec<AnyElement> {
                 format!("share-top-apps:{id}"),
                 Some(profile_badge(&*view.host, found, 20.)),
                 SharedString::from(found.name.clone()),
-                Some(profile_circles::top_apps_description(&view.state, &id)),
+                (!spaces).then(|| profile_circles::top_apps_description(&view.state, &id)),
                 Some(toggle),
             ))
         })
@@ -844,6 +932,9 @@ pub struct ProfileTray {
 }
 
 pub fn profile_bar(view: &SettingsWindowView) -> AnyElement {
+    if view.state.settings.spaces_enabled && view.pane == super::rows::Pane::Profiles {
+        return identity_list(view);
+    }
     let p = view.look.p;
     let profiles: Vec<Arc<Profile>> = view
         .state
@@ -860,7 +951,14 @@ pub fn profile_bar(view: &SettingsWindowView) -> AnyElement {
     };
     let create = IconButton::new("profile-create", Icon::Plus, &p)
         .square(PILL_HEIGHT, capsule(PILL_HEIGHT))
-        .tooltip("Create Profile", &p)
+        .tooltip(
+            if view.state.settings.spaces_enabled {
+                "Create Space"
+            } else {
+                "Create Profile"
+            },
+            &p,
+        )
         .on_click({
             let create = view.emit.click(Msg::People(PeopleMsg::CreateProfile));
             move |event, window, cx| {

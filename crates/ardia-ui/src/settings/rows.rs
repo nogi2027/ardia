@@ -14,6 +14,7 @@ use std::collections::HashSet;
 pub enum Pane {
     General,
     Profiles,
+    Spaces,
     Tabs,
     Appearance,
     Automations,
@@ -73,6 +74,7 @@ impl Pane {
         match self {
             Pane::General => "General",
             Pane::Profiles => "Profiles",
+            Pane::Spaces => "Spaces",
             Pane::Tabs => "Tabs",
             Pane::Appearance => "Appearance",
             Pane::Automations => "Automations",
@@ -90,6 +92,7 @@ impl Pane {
         match self {
             Pane::General => "gearshape.fill",
             Pane::Profiles => "person.2.fill",
+            Pane::Spaces => "square.stack.3d.up.fill",
             Pane::Tabs => "square.on.square.fill",
             Pane::Appearance => "circle.lefthalf.filled",
             Pane::Automations => "wand.and.rays",
@@ -103,6 +106,7 @@ impl Pane {
         match self {
             Pane::General => Icon::Gear,
             Pane::Profiles => Icon::PersonPair,
+            Pane::Spaces => Icon::Tabs,
             Pane::Tabs => Icon::Tabs,
             Pane::Appearance => Icon::HalfCircle,
             Pane::Automations => Icon::Wand,
@@ -112,7 +116,23 @@ impl Pane {
         }
     }
 
+    pub fn workspace(spaces: bool) -> Self {
+        if spaces { Self::Spaces } else { Self::Profiles }
+    }
+
+    pub fn visible(spaces: bool) -> impl Iterator<Item = Pane> {
+        Self::ALL.into_iter().flat_map(move |pane| {
+            (spaces && pane == Self::Profiles)
+                .then_some(Self::Spaces)
+                .into_iter()
+                .chain(std::iter::once(pane))
+        })
+    }
+
     pub fn index(self) -> usize {
+        if self == Self::Spaces {
+            return Self::ALL.len();
+        }
         Pane::ALL.iter().position(|p| *p == self).unwrap_or(0)
     }
 }
@@ -250,6 +270,28 @@ impl Row {
         )
     }
 
+    pub fn pane_for(&self, settings: &Settings) -> Pane {
+        if settings.spaces_enabled
+            && self.pane == Pane::Profiles
+            && (self.section == "All profiles"
+                || matches!(
+                    self.id,
+                    "profiles.profiles"
+                        | "profiles.name"
+                        | "profiles.icon"
+                        | "profiles.syncThisProfile"
+                        | "profiles.themeColor"
+                        | "profiles.deleteProfile"
+                        | "profiles.profileDownloadsFolder"
+                        | "profiles.preloadPages"
+                ))
+        {
+            Pane::Spaces
+        } else {
+            self.pane
+        }
+    }
+
     pub fn shown(&self, settings: &Settings) -> bool {
         self.shown_in(settings, &System::default())
     }
@@ -309,6 +351,9 @@ impl Row {
     }
 
     fn turned_on_by(&self, settings: &Settings, system: &System) -> bool {
+        if matches!(self.id, "profiles.localName" | "profiles.identities") {
+            return settings.spaces_enabled;
+        }
         use ardia_state::model::TabLayout;
         use ardia_state::settings::{
             AddressBar, CommandBarPlacement, EngineMode, InterfaceStyle, NewTabCommandBar,
@@ -752,7 +797,12 @@ pub const ROWS: &[Row] = &[
         .keys("onboarding setup redo welcome start over walkthrough first run"),
     row("profiles.profiles", Profiles, "Profiles", "Profiles", Control::Custom(C::ProfileBar))
         .says("Pick one to edit it; drag to reorder. ⌃1–⌃9 switch.")
-        .keys("create profile new profile delete profile reorder work personal drag switch profiles profile settings"),
+        .keys("create profile new profile delete profile reorder work personal drag switch profiles profile settings spaces"),
+    row("profiles.identities", Profiles, "Profiles", "Profiles", Control::Custom(C::ProfileBar))
+        .keys("browsing identities logins"),
+    row("profiles.localName", Profiles, "This profile", "Profile on this device", Button("Rename…", Act::Command("settings:renameIdentity")))
+        .explains("Spaces with this profile share logins, history and bookmarks. Its name stays on this device.")
+        .keys("spaces local profile name"),
     row("profiles.name", Profiles, "This profile", "Name", Control::Custom(C::ProfileName))
         .keys("profile name rename"),
     row("profiles.icon", Profiles, "This profile", "Icon", Control::Custom(C::ProfileIcon))
@@ -1175,6 +1225,9 @@ pub const ROWS: &[Row] = &[
         .explains("Press the middle button on a page, then move the pointer to scroll. Click to stop. Takes effect after you quit and reopen Ardia.")
         .keys("autoscroll auto scroll middle click middle button wheel click scroll pan panning windows linux firefox")
         .when(MAC_ONLY, ""),
+    row("advanced.spacesEnabled", Advanced, "Browsing", "Enable Spaces", Toggle("spacesEnabled"))
+        .explains("Organise tabs into Spaces that can share a profile. Turning this off keeps all tabs and logins.")
+        .keys("workspaces arc profiles spaces"),
     row("advanced.commandScrollZoom", Advanced, "Browsing", "Zoom pages with ⌘-scroll", Toggle("commandScrollZoom"))
         .says("Sites that use ⌘-scroll themselves, like maps, still get it.")
         .keys("scroll wheel mouse wheel command scroll cmd scroll ctrl scroll mouse zoom wheel zoom accidental zoom page zoom pinch bettermouse"),
@@ -1574,6 +1627,37 @@ mod tests {
             ["new", "little"]
         );
         assert!(keyword_note(row("appearance.pageFrame"), "frame").is_none());
+    }
+
+    #[test]
+    fn spaces_split_the_switcher_from_browsing_identities_only_when_enabled() {
+        let mut settings = Settings::default();
+        assert_eq!(Pane::visible(false).collect::<Vec<_>>(), Pane::ALL);
+        assert!(!row("profiles.identities").shown(&settings));
+        assert_eq!(row("profiles.name").pane_for(&settings), Pane::Profiles);
+        settings.spaces_enabled = true;
+        assert_eq!(
+            Pane::visible(true).take(3).collect::<Vec<_>>(),
+            [Pane::General, Pane::Spaces, Pane::Profiles]
+        );
+        assert!(row("profiles.identities").shown(&settings));
+        for id in [
+            "profiles.profiles",
+            "profiles.name",
+            "profiles.themeColor",
+            "profiles.icon",
+            "profiles.defaultProfile",
+        ] {
+            assert_eq!(row(id).pane_for(&settings), Pane::Spaces);
+        }
+        for id in [
+            "profiles.identities",
+            "profiles.localName",
+            "profiles.siteSettings",
+            "profiles.passwordManager",
+        ] {
+            assert_eq!(row(id).pane_for(&settings), Pane::Profiles);
+        }
     }
 
     #[test]

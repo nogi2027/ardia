@@ -95,6 +95,9 @@ pub fn group_swatches(state: &BrowserState, group: &DataGroup) -> Vec<Hsla> {
 }
 
 pub fn group_label(state: &BrowserState, group: &DataGroup) -> SharedString {
+    if state.settings.spaces_enabled {
+        return ardia_state::profile_circles::local_name(state, &group.data_id).into();
+    }
     let names: Vec<String> = group
         .profile_ids
         .iter()

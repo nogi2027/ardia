@@ -3,6 +3,41 @@ use super::*;
 mod data_to_delete;
 
 impl Tx<'_> {
+    fn update_local_profile_names(&mut self) {
+        if !self.s.settings.spaces_enabled {
+            return;
+        }
+        let mut names = self.s.settings.local_profile_names.clone();
+        let owners: std::collections::BTreeSet<_> = self
+            .s
+            .profiles
+            .values()
+            .map(|p| p.data_id.as_deref().unwrap_or(p.id.as_str()))
+            .collect();
+        names.retain(|id, _| owners.contains(id.as_str()));
+        let mut next = 1;
+        for id in self.s.profile_order.iter() {
+            let Some(owner) = crate::profile_circles::data_of(self.s, id) else {
+                continue;
+            };
+            if names.contains_key(&owner) {
+                continue;
+            }
+            loop {
+                let name = format!("Unnamed Profile {next}");
+                next += 1;
+                if !names.values().any(|n| n == &name) {
+                    names.insert(owner, name);
+                    break;
+                }
+            }
+        }
+        if names != self.s.settings.local_profile_names {
+            Arc::make_mut(&mut self.s.settings).local_profile_names = names;
+            self.out.changes.note(Topics::SETTINGS, false);
+        }
+    }
+
     pub(super) fn create_profile(
         &mut self,
         name: &str,
@@ -36,6 +71,7 @@ impl Tx<'_> {
         Arc::make_mut(&mut self.s.profile_order).push(id.clone());
         self.out.changes.note(Topics::PROFILES, false);
         push_unique(&mut self.out.changes.profiles, &id);
+        self.update_local_profile_names();
         self.out.profile = Some(id.clone());
         Ok(id)
     }
@@ -199,6 +235,7 @@ impl Tx<'_> {
         self.note_data_to_delete(id);
         Arc::make_mut(&mut self.s.profiles).shift_remove(id);
         self.s.profile_order = Arc::new(order);
+        self.update_local_profile_names();
         let stale: Vec<WindowId> = self
             .s
             .windows
@@ -475,6 +512,7 @@ impl Tx<'_> {
             .map(Arc::make_mut)
             .ok_or_else(|| ActionError::NoProfile(id.to_string()))?;
         profile.data_id = Some(data_id);
+        self.update_local_profile_names();
         self.out.changes.note(Topics::PROFILES, false);
         push_unique(&mut self.out.changes.profiles, id);
         Ok(())

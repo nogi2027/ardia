@@ -7,7 +7,7 @@ impl Pane {
             Pane::General | Pane::Advanced => ProfileColor::Neutral,
             Pane::Profiles => ProfileColor::Blue,
             Pane::Tabs => ProfileColor::Orange,
-            Pane::Appearance => ProfileColor::Purple,
+            Pane::Appearance | Pane::Spaces => ProfileColor::Purple,
             Pane::Automations => ProfileColor::Plum,
             Pane::Plugins => ProfileColor::Green,
             Pane::Shortcuts => ProfileColor::Pink,

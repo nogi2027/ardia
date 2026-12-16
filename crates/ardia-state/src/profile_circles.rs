@@ -1,6 +1,6 @@
 use crate::{BrowserState, ProfileId};
 
-fn data_of(state: &BrowserState, id: &ProfileId) -> Option<String> {
+pub fn data_of(state: &BrowserState, id: &ProfileId) -> Option<String> {
     let profile = state.profiles.get(id)?;
     Some(
         profile
@@ -8,6 +8,34 @@ fn data_of(state: &BrowserState, id: &ProfileId) -> Option<String> {
             .clone()
             .unwrap_or_else(|| profile.id.to_string()),
     )
+}
+
+pub fn owns_shared_data(state: &BrowserState, id: &ProfileId) -> bool {
+    state
+        .profiles
+        .values()
+        .any(|p| p.data_id.as_deref() == Some(id.as_str()))
+}
+
+pub fn local_name(state: &BrowserState, owner: &str) -> String {
+    state
+        .settings
+        .local_profile_names
+        .get(owner)
+        .cloned()
+        .unwrap_or_else(|| {
+            let mut seen = Vec::new();
+            for profile in state.profiles.values() {
+                let key = profile.data_id.as_deref().unwrap_or(profile.id.as_str());
+                if !seen.contains(&key) {
+                    seen.push(key);
+                }
+                if key == owner {
+                    break;
+                }
+            }
+            format!("Unnamed Profile {}", seen.len().max(1))
+        })
 }
 
 pub fn sharing_profiles(state: &BrowserState, id: &ProfileId) -> Vec<ProfileId> {
@@ -136,6 +164,28 @@ mod tests {
         }
         state.profile_order = std::sync::Arc::new(ids.clone());
         (state, ids[0].clone(), ids[1].clone(), ids[2].clone())
+    }
+
+    #[test]
+    fn spaces_use_local_names_and_leave_sync_keys_alone() {
+        let (mut state, work, side, home) = three_profiles();
+        assert!(!state.settings.spaces_enabled);
+        for key in ["spacesEnabled", "localProfileNames"] {
+            let info = crate::settings::Settings::info(key).unwrap();
+            assert!(!info.synced && !info.config_file);
+        }
+        assert!(owns_shared_data(&state, &work));
+        assert!(!owns_shared_data(&state, &side));
+        let settings = std::sync::Arc::make_mut(&mut state.settings);
+        settings
+            .local_profile_names
+            .insert("work".into(), "Personal".into());
+        assert_eq!(
+            local_name(&state, &data_of(&state, &side).unwrap()),
+            "Personal"
+        );
+        assert_eq!(local_name(&state, home.as_str()), "Unnamed Profile 2");
+        assert_eq!(state.profiles[&work].name, "Work");
     }
 
     #[test]

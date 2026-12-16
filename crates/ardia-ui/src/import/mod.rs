@@ -1256,7 +1256,9 @@ fn profiles_body(view: &ImportWindowView) -> gpui::AnyElement {
                     .mb(px(space::ML))
                     .text_size(px(TypeSize::Small.points()))
                     .text_color(p.text_secondary)
-                    .child(spaces_note(&browser.name, zen)),
+                    .child(if view.state.settings.spaces_enabled && browser.sidebar == ImportSidebar::Arc {
+                        "Spaces with the same Arc profile share logins, history and bookmarks. The first uses your selected profile. Other Arc profiles get separate logins.".to_owned()
+                    } else { spaces_note(&browser.name, zen) }),
             )
             .child(crate::primitives::list::group(&p, rows))
             .into_any_element();
