@@ -114,7 +114,7 @@ fn with_work_profile() -> (World, ProfileId) {
     let work = ProfileId::new("work");
     let mut s = w.state;
     let mut p = Profile::new(work.clone(), "Work", ardia_theme::ProfileColor::Plum, 0);
-    p.share_top_apps = true;
+    p.top_apps = ardia_state::profiles::TopAppSharing::Profile;
     p.data_id = Some(ProfileId::default_profile().to_string());
     Arc::make_mut(&mut s.profiles).insert(work.clone(), Arc::new(p));
     Arc::make_mut(&mut s.profile_order).push(work.clone());
@@ -286,7 +286,11 @@ fn pinned_group_edits_with_missing_tiles(missing: usize) {
     for id in shared.iter().skip(1).chain([&independent]) {
         let mut profile = Profile::new(id.clone(), id.as_str(), ardia_theme::ProfileColor::Plum, 0);
         profile.data_id = Some(personal.to_string());
-        profile.share_top_apps = id != &independent;
+        profile.top_apps = if id != &independent {
+            ardia_state::profiles::TopAppSharing::Profile
+        } else {
+            ardia_state::profiles::TopAppSharing::None
+        };
         Arc::make_mut(&mut w.state.profiles).insert(id.clone(), Arc::new(profile));
         Arc::make_mut(&mut w.state.profile_order).push(id.clone());
     }

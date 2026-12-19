@@ -439,7 +439,7 @@ fn sharing_spaces() -> (World, ardia_state::WindowId, ardia_state::ProfileId) {
         ardia_theme::ProfileColor::Plum,
         0,
     );
-    p.share_top_apps = true;
+    p.top_apps = ardia_state::profiles::TopAppSharing::Profile;
     p.data_id = Some(ardia_state::ProfileId::default_profile().to_string());
     std::sync::Arc::make_mut(&mut s.profiles).insert(work.clone(), std::sync::Arc::new(p));
     std::sync::Arc::make_mut(&mut s.profile_order).push(work.clone());

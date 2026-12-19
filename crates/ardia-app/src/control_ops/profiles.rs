@@ -33,7 +33,7 @@ fn row(s: &BrowserState, id: &ProfileId) -> Value {
         "theme": p.theme.as_ref().and_then(|t| serde_json::to_value(t.as_ref()).ok()).unwrap_or(Value::Null),
         "default": s.settings.default_profile_id == id.as_str(),
         "sharesDataWith": shares,
-        "shareTopApps": p.share_top_apps,
+        "shareTopApps": p.share_top_apps(),
         "syncTabs": p.sync_tabs,
         "pinnedCollapsed": p.pinned_collapsed.unwrap_or(false),
         "createdAt": p.created_at,

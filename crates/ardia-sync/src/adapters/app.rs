@@ -518,7 +518,7 @@ impl ProfileFlagAdapter {
 
     fn on(&self, profile: &ardia_state::profiles::Profile) -> bool {
         match self.flag {
-            Flag::TopApps => profile.share_top_apps,
+            Flag::TopApps => profile.share_top_apps(),
             Flag::OpenTabs => profile.sync_tabs,
         }
     }
@@ -599,7 +599,7 @@ impl Adapter for ProfileFlagAdapter {
                     .state()
                     .profiles
                     .get(&profile)
-                    .is_some_and(|found| found.share_top_apps != on);
+                    .is_some_and(|found| found.share_top_apps() != on);
             let patch = match self.flag {
                 Flag::TopApps => ProfilePatch {
                     share_top_apps: Some(on),

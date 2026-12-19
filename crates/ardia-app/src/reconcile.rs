@@ -4835,6 +4835,88 @@ mod little_frame_tests {
     }
 
     #[test]
+    fn deleting_a_space_preserves_its_profiles_containers() {
+        let _scope = crate::control_scope::ControlScope::isolated();
+        let (app, engine) = coordinator_with_mock();
+        let home = app.store().snapshot().profile_order[0].clone();
+        app.dispatch_action(Action::UpdateSettings {
+            patch: ardia_state::settings::SettingsPatch::new().set("spacesEnabled", true),
+            from_sync: false,
+        })
+        .unwrap();
+        let side = app
+            .dispatch_action(Action::CreateProfile {
+                name: "Side".into(),
+                color: None,
+                icon: None,
+            })
+            .unwrap()
+            .profile
+            .unwrap();
+        app.dispatch_action(Action::ShareProfileData {
+            profile: side.clone(),
+            with: home.clone(),
+        })
+        .unwrap();
+        app.resolve_profile(&side);
+        pump_settled(&app);
+        assert_eq!(
+            app.engine_profile(&side).unwrap(),
+            app.engine_profile(&home).unwrap()
+        );
+        assert_eq!(
+            first_container_of(&app, &home),
+            first_container_of(&app, &side)
+        );
+        app.dispatch_action(Action::DeleteProfile {
+            profile: side.clone(),
+        })
+        .unwrap();
+        pump_settled(&app);
+        assert!(!app.store().snapshot().profiles.contains_key(&side));
+        assert!(
+            !engine
+                .calls()
+                .iter()
+                .any(|call| matches!(call, MockCall::ContainerDelete(..)))
+        );
+    }
+
+    #[test]
+    fn clearing_profile_data_loads_an_unopened_profile() {
+        let _scope = crate::control_scope::ControlScope::isolated();
+        let (app, engine) = coordinator_with_mock();
+        let side = app
+            .dispatch_action(Action::CreateProfile {
+                name: "Side".into(),
+                color: None,
+                icon: None,
+            })
+            .unwrap()
+            .profile
+            .unwrap();
+        assert!(app.engine_profile(&side).is_none());
+        let reply = app.clear_browsing_data_for(
+            side.clone(),
+            ardia_ui::ClearBrowsingData {
+                history: true,
+                site_data: true,
+                since: None,
+                started_at: 0,
+            },
+        );
+        pump_settled(&app);
+        assert_eq!(futures::executor::block_on(reply), Ok(true));
+        let loaded = app.engine_profile(&side).unwrap();
+        assert!(
+            engine
+                .calls()
+                .iter()
+                .any(|call| matches!(call,MockCall::ClearBrowsingData(id,_) if *id == loaded))
+        );
+    }
+
+    #[test]
     fn clearing_profile_data_asks_the_engine_once_for_the_profile_itself() {
         let _scope = crate::control_scope::ControlScope::isolated();
         let (app, engine) = coordinator_with_mock();

@@ -10,7 +10,7 @@ pub fn top_apps_counts(state: &BrowserState) -> Map<String, Value> {
                 state
                     .profiles
                     .values()
-                    .filter(|profile| profile.share_top_apps)
+                    .filter(|profile| profile.share_top_apps())
                     .count()
             ),
         ),

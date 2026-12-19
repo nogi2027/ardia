@@ -296,7 +296,7 @@ pub fn link_profiles(doc: &mut SyncDoc, scopes: &mut Scopes, host: &SyncHost) {
         let Some(matched) = matched else { continue };
         let mut patch = ProfilePatch::default();
         if let Some(on) = flag_record(app_value(scopes, &format!("{PROFILE_TOP_APPS}{matched}")))
-            && on != profile.share_top_apps
+            && on != profile.share_top_apps()
         {
             patch.share_top_apps = Some(on);
         }
@@ -493,7 +493,7 @@ pub fn finish_linked_profile(host: &SyncHost, id: &ProfileId, details: &Value) {
     }
     let on = |key: &str| details.get(key) == Some(&Value::Bool(true));
     let mut patch = ProfilePatch::default();
-    if on("topApps") && !profile.share_top_apps {
+    if on("topApps") && !profile.share_top_apps() {
         patch.share_top_apps = Some(true);
     }
     if on("openTabs") && !profile.sync_tabs {

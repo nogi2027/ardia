@@ -40,6 +40,10 @@ impl SettingsWindowView {
         if self.state.profile_order.len() <= 1 {
             return;
         }
+        let spaces = self.state.settings.spaces_enabled;
+        if spaces && !ardia_state::profile_circles::can_delete_space(&self.state, &profile) {
+            return;
+        }
         let deleted = self.host.data_deleted_with(&profile);
         let platform = crate::platform::current(cx);
         let host = self.host.clone();
@@ -47,10 +51,19 @@ impl SettingsWindowView {
             let Ok(deleted) = deleted.await else {
                 return;
             };
-            let question = delete_profile_question_on(platform, &name, deleted);
+            let mut question = delete_profile_question_on(platform, &name, deleted);
+            if spaces {
+                question.confirm = "Delete Space".to_owned();
+                question.message = "This removes the Space and its tabs. Shared browsing data stays.".to_owned();
+            }
             let asked = cx.update(|window, cx| host.confirm_attached(window, cx, question));
-            if let Ok(answer) = asked
-                && answer.await.unwrap_or(false)
+            let Ok(answer) = asked else { return };
+            if !answer.await.unwrap_or(false) {
+                return;
+            }
+            let current = host.store().snapshot();
+            if current.settings.spaces_enabled == spaces
+                && (!spaces || ardia_state::profile_circles::can_delete_space(&current, &profile))
             {
                 host.dispatch(Action::DeleteProfile { profile });
             }

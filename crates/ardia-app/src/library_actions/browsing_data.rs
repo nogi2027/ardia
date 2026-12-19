@@ -85,12 +85,40 @@ impl AppCoordinator {
             let _ = answer.send(false);
             return reply;
         }
+        if profile.is_incognito() || self.engine_profile(&profile).is_some() {
+            self.clear_loaded_data(profile, request, kinds, answer);
+        } else {
+            let owner = self.store().snapshot().engine_profile(&profile);
+            self.when_profile_loaded(
+                &profile.clone(),
+                Box::new(move |app| {
+                    let state = app.store().snapshot();
+                    if !state.profiles.contains_key(&profile)
+                        || state.engine_profile(&profile) != owner
+                    {
+                        let _ = answer.send(false);
+                        return;
+                    }
+                    app.clear_loaded_data(profile, request, kinds, answer);
+                }),
+            );
+        }
+        reply
+    }
+
+    fn clear_loaded_data(
+        &self,
+        profile: ProfileId,
+        request: ClearBrowsingData,
+        kinds: Vec<BrowsingDataKind>,
+        answer: oneshot::Sender<bool>,
+    ) {
         let engine_side = (!profile.is_incognito())
             .then(|| self.engine().zip(self.engine_profile(&profile)))
             .flatten();
         if engine_side.is_none() && !profile.is_incognito() {
             let _ = answer.send(false);
-            return reply;
+            return;
         }
         let carry_profile = self.store().snapshot().engine_profile(&profile);
         let change = self.begin_site_change();
@@ -209,6 +237,5 @@ impl AppCoordinator {
             }
             let _ = answer.send(complete);
         });
-        reply
     }
 }

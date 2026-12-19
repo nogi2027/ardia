@@ -17,6 +17,10 @@ pub fn owns_shared_data(state: &BrowserState, id: &ProfileId) -> bool {
         .any(|p| p.id != *id && p.data_id.as_deref() == Some(id.as_str()))
 }
 
+pub fn can_delete_space(state: &BrowserState, id: &ProfileId) -> bool {
+    !owns_shared_data(state, id) && !sharing_profiles(state, id).is_empty()
+}
+
 pub fn local_name(state: &BrowserState, owner: &str) -> String {
     state
         .settings
@@ -77,7 +81,7 @@ pub fn top_app_siblings(state: &BrowserState, id: &ProfileId) -> Vec<ProfileId> 
         state
             .profiles
             .get(profile)
-            .is_some_and(|found| found.share_top_apps)
+            .is_some_and(|found| found.share_top_apps())
     };
     if !shares(id) {
         return Vec::new();
@@ -108,7 +112,7 @@ pub fn top_apps_description(state: &BrowserState, id: &ProfileId) -> String {
     let own = !state
         .profiles
         .get(id)
-        .is_some_and(|found| found.share_top_apps);
+        .is_some_and(|found| found.share_top_apps());
     if own {
         return "Keeps its own Top Apps.".to_owned();
     }
@@ -176,6 +180,9 @@ mod tests {
         }
         assert!(owns_shared_data(&state, &work));
         assert!(!owns_shared_data(&state, &side));
+        assert!(!can_delete_space(&state, &work));
+        assert!(can_delete_space(&state, &side));
+        assert!(!can_delete_space(&state, &home));
         let settings = std::sync::Arc::make_mut(&mut state.settings);
         settings
             .local_profile_names

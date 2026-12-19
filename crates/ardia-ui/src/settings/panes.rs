@@ -3433,7 +3433,7 @@ fn inline_row(view: &SettingsWindowView, row: &'static Row) -> AnyElement {
                 && (view.state.profile_order.len() <= 1
                     || (view.state.settings.spaces_enabled
                         && selected_profile(view).is_some_and(|id| {
-                            ardia_state::profile_circles::owns_shared_data(&view.state, &id)
+                            !ardia_state::profile_circles::can_delete_space(&view.state, &id)
                         })));
             let button = div()
                 .debug_selector(move || format!("button:{}", row.id))

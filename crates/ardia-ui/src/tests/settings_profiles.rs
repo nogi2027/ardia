@@ -848,7 +848,7 @@ fn profile_icon_picker_shared_top_apps_and_new_tab_url(cx: &mut TestAppContext) 
     assert!(
         snap()
             .profile(id.as_str())
-            .is_some_and(|p| p.share_top_apps)
+            .is_some_and(|p| p.share_top_apps())
     );
 
     let browser = Browser::open(cx);
