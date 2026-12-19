@@ -669,6 +669,7 @@ pub struct SessionFiles {
     recovering: bool,
     premigration: Option<String>,
     next_daily_check: Millis,
+    pub(crate) profile_config: crate::persistence::written::Written,
     written: crate::persistence::written::Written,
 }
 
@@ -685,6 +686,7 @@ impl SessionFiles {
             recovering: false,
             premigration: None,
             next_daily_check: 0,
+            profile_config: Default::default(),
             written: Default::default(),
         }
     }

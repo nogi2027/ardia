@@ -216,7 +216,10 @@ impl Adapter for HistoryAdapter {
         if !data_engine::history_ready(&self.cx, &self.profile) {
             return false;
         }
-        let state = self.cx.host.state();
+        let Some(state) = self.cx.view.profile_view(&self.profile) else {
+            return false;
+        };
+        let engine = state.engine_profile(&self.profile);
         let Some(history) = state.history_of(&self.profile).cloned() else {
             return false;
         };
@@ -257,8 +260,13 @@ impl Adapter for HistoryAdapter {
         }
         self.cx
             .host
-            .update_state(|state| (merged_state(state, &self.profile, &plan.updates), ()))
-            .is_some()
+            .update_state(|state| {
+                if state.engine_profile(&self.profile) != engine {
+                    return (None, false);
+                }
+                (merged_state(state, &self.profile, &plan.updates), true)
+            })
+            .unwrap_or(false)
     }
 }
 

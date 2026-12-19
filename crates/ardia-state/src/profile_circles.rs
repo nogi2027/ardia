@@ -1,5 +1,11 @@
 use crate::{BrowserState, ProfileId};
 
+#[derive(Clone, Debug, PartialEq)]
+pub enum Destination {
+    Existing(ProfileId),
+    New(String),
+}
+
 pub fn data_of(state: &BrowserState, id: &ProfileId) -> Option<String> {
     let profile = state.profiles.get(id)?;
     Some(
@@ -10,11 +16,43 @@ pub fn data_of(state: &BrowserState, id: &ProfileId) -> Option<String> {
     )
 }
 
+pub fn representative(state: &BrowserState, owner: &str) -> Option<ProfileId> {
+    let original = ProfileId::new(owner);
+    if state
+        .profiles
+        .get(&original)
+        .is_some_and(|p| p.data_id.is_none())
+    {
+        return Some(original);
+    }
+    state
+        .profile_order
+        .iter()
+        .find(|id| {
+            state
+                .profiles
+                .get(*id)
+                .is_some_and(|p| p.data_id.as_deref() == Some(owner))
+        })
+        .cloned()
+}
+
 pub fn owns_shared_data(state: &BrowserState, id: &ProfileId) -> bool {
     state
         .profiles
         .values()
         .any(|p| p.id != *id && p.data_id.as_deref() == Some(id.as_str()))
+}
+
+pub fn can_delete_profile(state: &BrowserState, id: &ProfileId) -> bool {
+    let Some(owner) = data_of(state, id) else {
+        return false;
+    };
+    let members = shared_with(state, id);
+    members.len() < state.profiles.len()
+        && !members
+            .iter()
+            .any(|member| member.as_str() != owner && owns_shared_data(state, member))
 }
 
 pub fn can_delete_space(state: &BrowserState, id: &ProfileId) -> bool {

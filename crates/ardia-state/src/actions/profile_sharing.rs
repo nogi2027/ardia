@@ -1,4 +1,5 @@
 use super::*;
+use crate::profile_circles::{Destination, data_of, sharing_profiles};
 
 impl Tx<'_> {
     pub(super) fn update_local_profile_names(&mut self) {
@@ -46,6 +47,44 @@ impl Tx<'_> {
             Arc::make_mut(&mut self.s.settings).local_profile_names = names;
             self.out.changes.note(Topics::SETTINGS, false);
         }
+    }
+
+    pub(super) fn prepare_spaces(&mut self) {
+        if self.s.settings.spaces_enabled {
+            self.join_container_lists();
+            self.update_local_profile_names();
+        }
+    }
+
+    pub(super) fn move_space(
+        &mut self,
+        id: &ProfileId,
+        target: Destination,
+    ) -> Result<(), ActionError> {
+        if !self.s.settings.spaces_enabled || !self.s.profiles.contains_key(id) {
+            return Err(ActionError::Invalid("Space is unavailable"));
+        }
+        let with = match target {
+            Destination::Existing(with) => with,
+            Destination::New(name) => {
+                let new = self.create_profile("New Space", None, None, None)?;
+                Arc::make_mut(&mut self.s.settings)
+                    .local_profile_names
+                    .insert(new.to_string(), name);
+                new
+            }
+        };
+        if !self.s.profiles.contains_key(&with) {
+            return Err(ActionError::NoProfile(with.to_string()));
+        }
+        if data_of(self.s, id) == data_of(self.s, &with) {
+            return Ok(());
+        }
+        if sharing_profiles(self.s, id).is_empty() {
+            let blank = self.create_profile("New Space", None, None, None)?;
+            self.share_profile_data(&blank, id)?;
+        }
+        self.share_profile_data(id, &with)
     }
 
     pub(super) fn share_profile_data(

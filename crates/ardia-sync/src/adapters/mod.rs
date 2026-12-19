@@ -5,6 +5,7 @@ pub mod extensions;
 pub mod history;
 pub mod passwords;
 pub mod pinned;
+pub mod profile_config;
 pub mod settings;
 pub mod tabs;
 #[cfg(test)]
@@ -66,17 +67,13 @@ impl AdapterMemory {
 pub struct CycleView {
     host: SyncHost,
     state: Mutex<(Arc<BrowserState>, u64)>,
-    members: Option<HashMap<ProfileId, i64>>,
+    members: Option<Arc<ardia_state::state::ProfileMap>>,
 }
 
 impl CycleView {
     pub fn captured(host: &SyncHost) -> Arc<CycleView> {
         let (state, revision) = host.snapshot_with_revision();
-        let members = state
-            .profiles
-            .iter()
-            .map(|(id, profile)| (id.clone(), profile.created_at))
-            .collect();
+        let members = state.profiles.clone();
         Arc::new(CycleView {
             host: host.clone(),
             state: Mutex::new((state, revision)),
@@ -86,11 +83,7 @@ impl CycleView {
 
     pub fn new(host: &SyncHost, state: Arc<BrowserState>) -> Arc<CycleView> {
         let revision = host.store_revision();
-        let members = state
-            .profiles
-            .iter()
-            .map(|(id, profile)| (id.clone(), profile.created_at))
-            .collect();
+        let members = state.profiles.clone();
         Arc::new(CycleView {
             host: host.clone(),
             state: Mutex::new((state, revision)),
@@ -137,7 +130,8 @@ impl CycleView {
             return Some(state);
         };
         let found = state.profiles.get(profile)?;
-        (members.get(profile) == Some(&found.created_at)).then_some(state)
+        let before = members.get(profile)?;
+        (before.created_at == found.created_at && before.data_id == found.data_id).then_some(state)
     }
 }
 
@@ -172,13 +166,28 @@ impl CycleContext {
             .unwrap_or(false)
     }
 
+    pub fn data_profile(&self, id: &ProfileId) -> Option<ProfileId> {
+        let state = self.view.state();
+        if state.profiles.get(id).is_some_and(|p| p.data_id.is_none()) {
+            return self.view.member(id).then(|| id.clone());
+        }
+        let doc = self.doc.lock();
+        state
+            .profile_order
+            .iter()
+            .find(|other| {
+                state.profiles[*other].data_id.as_deref() == Some(id.as_str())
+                    && doc
+                        .profiles
+                        .get(other.as_str())
+                        .is_some_and(profile_config::active)
+                    && self.view.member(other)
+            })
+            .cloned()
+    }
+
     pub fn type_synced(&self, data_type: &str, profile: &ProfileId) -> bool {
-        let owns_data = self
-            .view
-            .state()
-            .profiles
-            .get(profile)
-            .is_none_or(|p| p.data_id.is_none());
+        let owns_data = self.data_profile(profile).is_some();
         type_synced_for(&self.doc.lock(), data_type, owns_data)
     }
 
@@ -555,6 +564,11 @@ fn app_adapter_list(cx: &CycleContext) -> Vec<Box<dyn Adapter>> {
         list.push(from_session(settings::adapter(cx)));
     }
     list.push(Box::new(app::SharedDataAdapter::new(cx)));
+    if cx.view.state().settings.spaces_enabled {
+        list.push(from_session(Box::new(profile_config::ProfileConfig(
+            cx.clone(),
+        ))));
+    }
     list.push(from_session(Box::new(app::ProfilesAdapter::new(cx))));
     list.push(from_session(Box::new(app::ProfileThemesAdapter::new(cx))));
     list.push(from_session(Box::new(app::ProfileFlagAdapter::top_apps(
@@ -589,28 +603,26 @@ fn profile_adapter_list(
     force_passwords: bool,
 ) -> Vec<Box<dyn Adapter>> {
     let mut list: Vec<Box<dyn Adapter>> = Vec::new();
-    list.extend(pinned::adapters(
-        cx,
-        profile,
-        cx.type_synced("pinned", profile),
-    ));
-    if cx.type_synced("bookmarks", profile) {
-        list.push(bookmarks::adapter(cx, profile));
-    }
-    if cx.type_synced("history", profile) {
-        list.push(history::adapter(cx, profile));
-    }
+    list.extend(pinned::adapters(cx, profile, cx.types_synced("pinned")));
     list.push(Box::new(InTodaysNames(tabs::DeviceTabsAdapter::new(
         cx,
         profile,
-        !cx.type_synced("tabs", profile),
+        !cx.types_synced("tabs"),
     ))));
     list.push(Box::new(tabs::SentTabsAdapter::new(cx, profile)));
-    if cx.type_synced("passwords", profile) {
-        list.push(passwords::adapter(cx, profile, force_passwords));
-    }
-    if cx.type_synced("extensions", profile) {
-        list.extend(extensions::adapter(cx, profile));
+    if let Some(data) = cx.data_profile(profile) {
+        if cx.types_synced("bookmarks") {
+            list.push(bookmarks::adapter(cx, &data));
+        }
+        if cx.types_synced("history") {
+            list.push(history::adapter(cx, &data));
+        }
+        if cx.types_synced("passwords") {
+            list.push(passwords::adapter(cx, &data, force_passwords));
+        }
+        if cx.types_synced("extensions") {
+            list.extend(extensions::adapter(cx, &data));
+        }
     }
     list
 }

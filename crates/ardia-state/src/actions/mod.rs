@@ -858,6 +858,7 @@ impl<'a> Tx<'a> {
                 Ok(())
             }
             Action::UpdateProfile { profile, patch } => self.update_profile(&profile, patch),
+            Action::MoveSpace(profile, target) => self.move_space(&profile, target),
             Action::ShareProfileData { profile, with } => self.share_profile_data(&profile, &with),
             Action::DeleteProfile { profile } => self.delete_profile(&profile),
             Action::CreateContainer {
@@ -1052,10 +1053,7 @@ impl BrowserState {
             .map(|w| (w.id.clone(), w.profile_id.clone()))
             .collect();
         let mut tx = Tx::new(&mut self, now, &ids);
-        if tx.s.settings.spaces_enabled {
-            tx.join_container_lists();
-            tx.update_local_profile_names();
-        }
+        tx.prepare_spaces();
         for (window, profile) in &active_windows {
             if tx.s.persisted.parked_pins.contains_key(profile) {
                 tx.adopt_parked_pins(window, profile);

@@ -418,3 +418,28 @@ fn containers_follow_the_identity_and_a_move_leaves_the_source_intact() {
     assert_eq!(first_container(&w, &home, "School"), school);
     check_invariants(&w.state);
 }
+
+#[test]
+fn enabling_spaces_keeps_both_work_partitions_even_without_tabs() {
+    let mut w = World::new();
+    let home = w.default_profile();
+    let side = create_work_profile(&mut w);
+    let partitions = [&home, &side].map(|id| first_container(&w, id, "Work"));
+    assert_ne!(partitions[0], partitions[1]);
+    w.act(Action::ShareProfileData {
+        profile: side.clone(),
+        with: home.clone(),
+    });
+    w.act(Action::UpdateSettings {
+        patch: ardia_state::settings::SettingsPatch::new().set("spacesEnabled", true),
+        from_sync: false,
+    });
+    for id in [&home, &side] {
+        assert!(
+            partitions
+                .iter()
+                .all(|c| w.state.profiles[id].container(c).is_some())
+        );
+    }
+    check_invariants(&w.state);
+}

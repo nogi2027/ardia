@@ -1,4 +1,5 @@
 use super::*;
+use ardia_state::profile_circles::Destination;
 
 impl SettingsWindowView {
     fn empty_space(host: &Arc<dyn crate::host::UiHost>) -> Option<ardia_state::ProfileId> {
@@ -21,25 +22,8 @@ impl SettingsWindowView {
         profile: ardia_state::ProfileId,
         with: ardia_state::ProfileId,
     ) {
-        use ardia_state::profile_circles::{data_of, sharing_profiles};
-        let state = self.host.store().snapshot();
-        if !state.profiles.contains_key(&with)
-            || !state.profiles.contains_key(&profile)
-            || data_of(&state, &profile) == data_of(&state, &with)
-        {
-            return;
-        }
-        if sharing_profiles(&state, &profile).is_empty() {
-            let Some(blank) = Self::empty_space(&self.host) else {
-                return;
-            };
-            self.host.dispatch(Action::ShareProfileData {
-                profile: blank,
-                with: profile.clone(),
-            });
-        }
         self.host
-            .dispatch(Action::ShareProfileData { profile, with });
+            .dispatch(Action::MoveSpace(profile, Destination::Existing(with)));
     }
 
     pub(super) fn confirm_identity_change(
@@ -48,7 +32,7 @@ impl SettingsWindowView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        use ardia_state::profile_circles::{data_of, local_name, shared_with};
+        use ardia_state::profile_circles::{can_delete_profile, data_of, local_name, shared_with};
         let Some(profile) = panes::selected_profile(self) else {
             return;
         };
@@ -57,7 +41,7 @@ impl SettingsWindowView {
         };
         let name = local_name(&self.state, &owner);
         let mut spaces = shared_with(&self.state, &profile);
-        if delete && spaces.len() == self.state.profiles.len() {
+        if delete && !can_delete_profile(&self.state, &profile) {
             return;
         }
         let names = spaces
@@ -93,7 +77,7 @@ impl SettingsWindowView {
                 return;
             }
             if delete {
-                if spaces.len() == state.profiles.len() {
+                if !can_delete_profile(&state,&profile) {
                     return;
                 }
                 spaces.sort_by_key(|id| id.as_str() == owner);
@@ -170,6 +154,12 @@ impl SettingsWindowView {
             if name.is_empty() {
                 return;
             }
+            if here {
+                self.host
+                    .dispatch(Action::MoveSpace(profile, Destination::New(name)));
+                self.close_sheets(window, cx);
+                return;
+            }
             let Some(new) = Self::empty_space(&self.host) else {
                 return;
             };
@@ -185,11 +175,7 @@ impl SettingsWindowView {
                 patch: ardia_state::settings::SettingsPatch::new().set("localProfileNames", names),
                 from_sync: false,
             });
-            if here {
-                self.assign_identity(profile, new);
-            } else {
-                self.profile = Some(new);
-            }
+            self.profile = Some(new);
         } else if let Some(owner) = self.rename_owner.take() {
             if !name.is_empty()
                 && ardia_state::profile_circles::data_of(&self.state, &profile).as_ref()

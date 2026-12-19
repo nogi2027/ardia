@@ -119,6 +119,9 @@ impl Tx<'_> {
         if !self.s.profiles.contains_key(id) {
             return Err(ActionError::NoProfile(id.to_string()));
         }
+        if self.s.settings.spaces_enabled && crate::profile_circles::owns_shared_data(self.s, id) {
+            return Err(ActionError::Invalid("Other Spaces still use this profile"));
+        }
         let order: Vec<ProfileId> = self
             .s
             .profile_order
@@ -372,8 +375,7 @@ impl Tx<'_> {
             let enabling = settings.spaces_enabled && !self.s.settings.spaces_enabled;
             self.s.settings = Arc::new(settings);
             if enabling {
-                self.update_local_profile_names();
-                self.join_container_lists();
+                self.prepare_spaces();
             }
             self.s.settings_meta = Arc::new(meta);
             self.out.changes.note(Topics::SETTINGS, false);

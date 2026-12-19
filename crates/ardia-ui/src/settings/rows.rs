@@ -688,8 +688,8 @@ pub const ROWS: &[Row] = &[
         .keys("create profile new profile delete profile reorder work personal drag switch profiles profile settings spaces"),
     row("profiles.identities", Profiles, "Profiles", "Profiles", Control::Custom(C::ProfileBar))
         .keys("browsing identities logins"),
-    row("profiles.localName", Profiles, "This profile", "Profile on this device", Button("Rename…", Act::Command("settings:renameIdentity")))
-        .explains("Spaces with this profile share logins, history and bookmarks. Its name stays on this device.")
+    row("profiles.localName", Profiles, "This profile", "Profile name", Button("Rename…", Act::Command("settings:renameIdentity")))
+        .explains("Spaces with this profile share logins, history and bookmarks. Its name syncs to linked devices with Spaces enabled.")
         .keys("spaces local profile name"),
     row("profiles.name", Profiles, "This profile", "Name", Control::Custom(C::ProfileName))
         .keys("profile name rename"),

@@ -787,6 +787,7 @@ fn removal_keys(sync_id: &str) -> Vec<String> {
         PROFILE_THEME,
         PROFILE_TOP_APPS,
         PROFILE_OPEN_TABS,
+        crate::adapters::profile_config::PREFIX,
     ]
     .iter()
     .map(|p| format!("{p}{sync_id}"))

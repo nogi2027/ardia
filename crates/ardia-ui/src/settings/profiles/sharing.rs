@@ -172,7 +172,7 @@ pub fn identity_rows(view: &SettingsWindowView) -> Vec<AnyElement> {
                     )
                     .child(
                         PushButton::new("delete-identity", "Delete…", &view.look.p)
-                            .disabled(names.len() == state.profiles.len())
+                            .disabled(!profile_circles::can_delete_profile(state, &id))
                             .on_click(
                                 view.emit
                                     .click(Msg::Command("settings:deleteIdentity".into())),

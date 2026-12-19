@@ -480,6 +480,7 @@ pub enum Action {
         profile: ProfileId,
         patch: ProfilePatch,
     },
+    MoveSpace(ProfileId, crate::profile_circles::Destination),
     ShareProfileData {
         profile: ProfileId,
         with: ProfileId,

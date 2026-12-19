@@ -3,6 +3,7 @@ pub mod guard;
 mod locked;
 pub mod migrations;
 pub mod pin_guard;
+pub(crate) mod profile_config;
 pub mod session;
 pub(crate) mod written;
 

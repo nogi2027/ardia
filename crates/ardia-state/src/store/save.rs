@@ -45,6 +45,16 @@ pub(super) fn save_dirty(
                         } else {
                             SessionSaved::Unchanged
                         });
+                        if files.target() == session::SESSION {
+                            note(
+                                crate::persistence::profile_config::save(
+                                    dir,
+                                    state,
+                                    &mut files.profile_config,
+                                ),
+                                &mut failed.session,
+                            );
+                        }
                         if !unchanged {
                             pin_guard.commit(Arc::clone(state));
                             pin_guard.saved_revision = revision;

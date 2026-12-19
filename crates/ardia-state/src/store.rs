@@ -207,7 +207,10 @@ pub fn load_state(
                         .collect()
                 })
                 .ok();
-            let loaded = session::load(dir, options, now, |data| BrowserState::hydrate(data, now));
+            let loaded = session::load(dir, options, now, |mut data| {
+                crate::persistence::profile_config::restore(dir, &mut data);
+                BrowserState::hydrate(data, now)
+            });
             let downloads = match downloads {
                 Some(handle) => handle
                     .join()

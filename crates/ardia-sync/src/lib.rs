@@ -1885,14 +1885,15 @@ impl SyncEngine {
             pending += inner.scopes.get(&scope).map_or(0, |s| s.pending);
             if !retire
                 && !self.quitting.load(Ordering::Acquire)
-                && cx.type_synced("extensions", &profile)
+                && cx.types_synced("extensions")
+                && let Some(data) = cx.data_profile(&profile)
             {
                 let visible = inner
                     .scopes
                     .get(&scope)
                     .map(|s| s.visible(adapters::extensions::EXTENSION))
                     .unwrap_or_default();
-                adapters::extensions::reconcile(&cx, &profile, &visible);
+                adapters::extensions::reconcile(&cx, &data, &visible);
                 view.refresh();
             }
             if retire {

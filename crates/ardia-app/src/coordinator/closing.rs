@@ -28,12 +28,23 @@ pub(super) fn same_tabs(left: &[TabId], right: &[TabId]) -> bool {
 
 impl AppCoordinator {
     pub(crate) fn pages_closed_by(&self, action: &Action) -> ClosingPages {
-        if let Action::ShareProfileData { profile, with } = action {
+        use ardia_state::profile_circles::Destination;
+        let moving = match action {
+            Action::ShareProfileData { profile, with }
+            | Action::MoveSpace(profile, Destination::Existing(with)) => {
+                Some((profile, Some(with)))
+            }
+            Action::MoveSpace(profile, Destination::New(_)) => Some((profile, None)),
+            _ => None,
+        };
+        if let Some((profile, with)) = moving {
             let state = self.store.snapshot();
             if state.profiles.contains_key(profile)
-                && state.profiles.contains_key(with)
-                && crate::reconcile::canonical_profile_folder(&state, profile)
-                    != crate::reconcile::canonical_profile_folder(&state, with)
+                && with.is_none_or(|with| {
+                    state.profiles.contains_key(with)
+                        && crate::reconcile::canonical_profile_folder(&state, profile)
+                            != crate::reconcile::canonical_profile_folder(&state, with)
+                })
             {
                 let mut unloaded: Vec<TabId> = state
                     .tabs
@@ -211,7 +222,7 @@ impl AppCoordinator {
         let consent = ardia_telemetry::counts::consent_in_scope();
         let all_or_nothing = matches!(
             action,
-            Action::SwitchProfile { .. } | Action::ShareProfileData { .. }
+            Action::SwitchProfile { .. } | Action::ShareProfileData { .. } | Action::MoveSpace(..)
         );
         let asked_tabs: HashSet<TabId> = asking.iter().map(|(tab, _)| tab.clone()).collect();
         self.spawn(ardia_telemetry::counts::counting_in(consent, async move {
@@ -439,6 +450,7 @@ impl AppCoordinator {
             action,
             Action::SwitchProfile { .. }
                 | Action::ShareProfileData { .. }
+                | Action::MoveSpace(..)
                 | Action::MoveTabToContainer { .. }
                 | Action::DeleteContainer { .. }
         ) {

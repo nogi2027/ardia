@@ -52,7 +52,13 @@ pub fn call_within(
         Some(engine) => engine.call(profile, name, args),
         None => cx
             .host
-            .engine_call(profile, name, args, timeout)
+            .engine_call(
+                profile,
+                cx.view.profile_view(profile)?.engine_profile(profile),
+                name,
+                args,
+                timeout,
+            )
             .filter(|v| ardia_engine::services::reply_error(v).is_none()),
     }
 }
@@ -66,9 +72,13 @@ pub fn call_secret(
     match hooked(cx) {
         Some(engine) => engine.call_secret(profile, name, args),
         None => {
-            let secret = cx
-                .host
-                .engine_call_secret(profile, name, args, ENGINE_TIMEOUT)?;
+            let secret = cx.host.engine_call_secret(
+                profile,
+                cx.view.profile_view(profile)?.engine_profile(profile),
+                name,
+                args,
+                ENGINE_TIMEOUT,
+            )?;
             if ardia_engine::services::reply_error(secret.expose()).is_some() {
                 return None;
             }

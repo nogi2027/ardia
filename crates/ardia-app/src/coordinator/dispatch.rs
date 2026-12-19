@@ -40,7 +40,8 @@ impl AppCoordinator {
             | Action::RestoreClosed { .. }
             | Action::DeleteContainer { .. }
             | Action::OpenLastWindowOrNew
-            | Action::ShareProfileData { .. } => Intent::of(&action, self),
+            | Action::ShareProfileData { .. }
+            | Action::MoveSpace(..) => Intent::of(&action, self),
             _ => Intent::None,
         };
         match self.dispatch_to_store(action) {
@@ -368,6 +369,7 @@ impl AppCoordinator {
         match action {
             Action::SwitchProfile { profile, .. }
             | Action::ShareProfileData { profile, .. }
+            | Action::MoveSpace(profile, _)
             | Action::OpenBackgroundWindow { profile, .. }
             | Action::OpenWindow {
                 profile: Some(profile),
@@ -487,7 +489,7 @@ impl Intent {
                 let state = coordinator.store.snapshot();
                 Intent::DeleteContainer(coordinator.container_data(&state, profile, container))
             }
-            Action::ShareProfileData { profile, .. } => {
+            Action::ShareProfileData { profile, .. } | Action::MoveSpace(profile, _) => {
                 let state = coordinator.store.snapshot();
                 let previous_key = state.engine_profile(profile);
                 let previous_folder = crate::reconcile::canonical_profile_folder(&state, profile);

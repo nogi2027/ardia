@@ -338,6 +338,7 @@ impl SyncHost {
     pub fn engine_call(
         &self,
         profile: &ProfileId,
+        expected: String,
         name: &str,
         args: Value,
         timeout: Duration,
@@ -346,7 +347,8 @@ impl SyncHost {
         let name = name.to_owned();
         let (sender, receiver) = std::sync::mpsc::sync_channel(1);
         let started = self.on_main(MAIN_TIMEOUT, move |coordinator| {
-            coordinator.call(&profile, &name, args, sender)
+            coordinator.store().snapshot().engine_profile(&profile) == expected
+                && coordinator.call(&profile, &name, args, sender)
         })?;
         if !started {
             return None;
@@ -357,6 +359,7 @@ impl SyncHost {
     pub fn engine_call_secret(
         &self,
         profile: &ProfileId,
+        expected: String,
         name: &str,
         args: Value,
         timeout: Duration,
@@ -365,7 +368,8 @@ impl SyncHost {
         let name = name.to_owned();
         let (sender, receiver) = std::sync::mpsc::sync_channel(1);
         let started = self.on_main(MAIN_TIMEOUT, move |coordinator| {
-            coordinator.call_secret(&profile, &name, args, sender)
+            coordinator.store().snapshot().engine_profile(&profile) == expected
+                && coordinator.call_secret(&profile, &name, args, sender)
         })?;
         if !started {
             return None;

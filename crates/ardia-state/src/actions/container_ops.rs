@@ -22,26 +22,6 @@ impl Tx<'_> {
                 groups.entry(key).or_default().push(id.clone());
             }
         }
-        if groups.values().all(|group| group.len() < 2) {
-            return;
-        }
-        let used: HashSet<_> = self
-            .s
-            .tabs
-            .values()
-            .filter_map(|tab| tab.container_id.clone())
-            .chain(
-                self.s
-                    .closed
-                    .snapshots()
-                    .filter_map(|tab| tab.container_id.clone()),
-            )
-            .chain(self.s.persisted.parked_pins.values().flat_map(|park| {
-                park.tabs
-                    .iter()
-                    .filter_map(|tab| tab.snapshot.container_id.clone())
-            }))
-            .collect();
         for (owner, mut group) in groups {
             if group.len() < 2 {
                 continue;
@@ -50,19 +30,10 @@ impl Tx<'_> {
             let mut merged = Vec::<Container>::new();
             let mut seen = HashSet::new();
             for member in &group {
-                let source = &self.s.profiles[member];
-                let presets = crate::profiles::default_containers(member);
-                for c in &source.containers {
-                    if !seen.insert(c.id.clone()) {
-                        continue;
+                for container in &self.s.profiles[member].containers {
+                    if seen.insert(container.id.clone()) {
+                        merged.push(container.clone());
                     }
-                    if presets.contains(c)
-                        && !used.contains(&c.id)
-                        && merged.iter().any(|other| other.name == c.name)
-                    {
-                        continue;
-                    }
-                    merged.push(c.clone());
                 }
             }
             for member in group {

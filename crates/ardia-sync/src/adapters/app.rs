@@ -20,7 +20,7 @@ use crate::links::{
     theme_from_record, without_angles,
 };
 
-fn profile_extraction(
+pub(super) fn profile_extraction(
     values: IndexMap<String, Value>,
     cycle: &CycleContext,
     cx: &ExtractContext,
@@ -234,6 +234,10 @@ impl Adapter for SharedDataAdapter {
                 .and_then(|p| p.data_id.clone());
             let Some(owner) = owner else { continue };
             if !synced(id)
+                || ardia_state::profile_circles::owns_shared_data(
+                    &state,
+                    &ProfileId::new(id.as_str()),
+                )
                 || owner == *id
                 || !all.contains_key(&owner)
                 || !state.profiles.contains_key(&ProfileId::new(owner.as_str()))
@@ -242,7 +246,15 @@ impl Adapter for SharedDataAdapter {
             }
             let key = format!("{SHARE}{}", link.sync_id);
             let removed_elsewhere = cx.known(&key) && cx.remote(&key).is_some_and(Value::is_null);
-            if removed_elsewhere || !cx.known(&key) {
+            let moved = state.settings.spaces_enabled
+                && cx
+                    .base(&format!(
+                        "{}{}",
+                        super::profile_config::PREFIX,
+                        link.sync_id
+                    ))
+                    .is_some_and(|old| old["version"] == 1 && old["owner"] != all[&owner].sync_id);
+            if moved || removed_elsewhere || !cx.known(&key) {
                 values.insert(key, json!({ "o": all[&owner].sync_id }));
             }
         }
@@ -291,7 +303,10 @@ impl Adapter for ProfilesAdapter {
                     && all.contains_key(owner)
                     && state.profiles.contains_key(&ProfileId::new(owner.as_str()))
             });
-            if shares_synced && !cx.known(&format!("{SHARE}{}", link.sync_id)) {
+            if shares_synced
+                && !ardia_state::profile_circles::owns_shared_data(&state, &id)
+                && !cx.known(&format!("{SHARE}{}", link.sync_id))
+            {
                 continue;
             }
             let mut record = Map::new();

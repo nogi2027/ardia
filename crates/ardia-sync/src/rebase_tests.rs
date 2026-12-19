@@ -729,3 +729,57 @@ fn stale_share_cleanup_only_targets_the_confirmed_version() {
     assert!(ignores_share(&scopes[APP_SCOPE]));
     assert!(!super::links::removed_record_keys(&doc, &scopes, &state).contains(&share));
 }
+
+#[test]
+fn imported_spaces_rebind_after_pairing_and_keep_the_original_data_scope() {
+    use ardia_state::profile_circles::{Destination, data_of, local_name};
+    let (folder, a, b) = (tmp(), mac("spaces-a"), mac("spaces-b"));
+    let enable = |m: &Mac| {
+        m.store
+            .dispatch(Action::UpdateSettings {
+                patch: SettingsPatch::new().set("spacesEnabled", true),
+                from_sync: false,
+            })
+            .unwrap()
+    };
+    enable(&a);
+    enable(&b);
+    let (owner, side, ws, ss) = shared_import(&a, folder.path());
+    let mut names = a.store.snapshot().settings.local_profile_names.clone();
+    names.insert(owner.to_string(), "Personal".into());
+    a.store
+        .dispatch(Action::UpdateSettings {
+            patch: SettingsPatch::new().set("localProfileNames", names),
+            from_sync: false,
+        })
+        .unwrap();
+    a.cycles(3);
+    join(&b, folder.path().to_str().unwrap(), &a.words());
+    let imported = b.engine.add_remote_profile(&ss).unwrap();
+    b.cycles(3);
+    let original = ProfileId::new(&links_to(&b, &ws)[0]);
+    let state = b.store.snapshot();
+    assert_eq!(data_of(&state, &imported), Some(original.to_string()));
+    assert_eq!(local_name(&state, original.as_str()), "Personal");
+    a.store
+        .dispatch(Action::MoveSpace(
+            owner.clone(),
+            Destination::Existing(default_profile()),
+        ))
+        .unwrap();
+    a.cycles(3);
+    b.cycles(3);
+    let moved = b.store.snapshot();
+    assert_eq!(moved.engine_profile(&original), "");
+    assert_eq!(moved.engine_profile(&imported), original.to_string());
+    assert_eq!(local_name(&moved, original.as_str()), "Personal");
+    assert_eq!(sync_id(&a, &owner), Some(ws.clone()));
+    assert_eq!(sync_id(&a, &side), Some(ss));
+    assert_eq!(
+        b.engine
+            .context(&b.engine.inner.lock(), "spaces-b", None)
+            .data_profile(&original),
+        Some(imported)
+    );
+    assert_eq!(sync_id(&b, &original), Some(ws));
+}
