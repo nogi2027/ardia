@@ -1013,7 +1013,7 @@ test("Settings and theme editors route native menus through the fitted fallback"
 });
 
 const settingsTargets = () => {
-  const rows = read(`${ui}/settings/rows/pane.rs`);
+  const rows = read(`${ui}/settings/rows.rs`);
   const navigation = read(`${ui}/settings/navigation.rs`);
   const detail = read(`${ui}/settings/destination.rs`);
   return new Set([

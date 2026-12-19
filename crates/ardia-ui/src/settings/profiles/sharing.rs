@@ -23,7 +23,10 @@ pub fn space_rows(view: &SettingsWindowView) -> Vec<AnyElement> {
             choice(
                 profile_circles::local_name(state, &group.data_id),
                 group.data_id == owner,
-                Msg::Command(format!("settings:assignIdentity:{}", group.profile_ids[0]).into()),
+                Msg::Store(Action::MoveSpace(
+                    id.clone(),
+                    profile_circles::Destination::Existing(group.profile_ids[0].clone()),
+                )),
             )
         })
         .collect::<Vec<_>>();
@@ -184,33 +187,30 @@ pub fn identity_rows(view: &SettingsWindowView) -> Vec<AnyElement> {
     ]
 }
 
-pub fn shared_data_rows(view: &SettingsWindowView) -> Vec<AnyElement> {
-    let p = view.look.p;
-    let Some(profile) = selected_profile(view) else {
-        return Vec::new();
-    };
-    let shared = profile_circles::shared_with(&view.state, &profile);
-    if shared.len() < 2 {
-        return Vec::new();
-    }
-    let profiles: Vec<&Arc<Profile>> = shared
-        .iter()
-        .filter_map(|id| view.state.profile(id.as_str()))
-        .collect();
-    let names: Vec<String> = profiles.iter().map(|found| found.name.clone()).collect();
-    let colors: Vec<Hsla> = profiles
-        .iter()
-        .map(|found| hsla(ardia_theme::profile_accent(found.look())))
-        .collect();
-    vec![extra_row(
-        &p,
-        "profile-shared-data".to_owned(),
-        Some(color_stack(&colors, p.dark)),
-        SharedString::new_static(crate::i18n::t("Shared data")),
-        Some(crate::i18n::tf(
-            "{profiles} share cookies, passwords, extensions, bookmarks and history. Each keeps its own tabs.",
-            &[("profiles", &list_of(&names, "and"))],
-        )),
-        None,
-    )]
+pub(super) fn identity_pills(
+    view: &SettingsWindowView,
+    selected: &mut Option<ProfileId>,
+) -> Vec<Arc<Profile>> {
+    crate::profiles::data_groups(&view.state)
+        .into_iter()
+        .map(|group| {
+            let id = &group.profile_ids[0];
+            if selected
+                .as_ref()
+                .is_some_and(|key| group.profile_ids.contains(key))
+            {
+                *selected = Some(id.clone());
+            }
+            let mut pill = view.state.profiles[id].as_ref().clone();
+            pill.name = profile_circles::local_name(&view.state, &group.data_id);
+            pill.icon = view
+                .state
+                .settings
+                .local_profile_icons
+                .get(&group.data_id)
+                .cloned();
+            pill.switcher_dot = false;
+            Arc::new(pill)
+        })
+        .collect()
 }

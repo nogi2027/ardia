@@ -13,8 +13,7 @@ use crate::splits::SplitView;
 use crate::tabs::Tab;
 use crate::windows::{BrowserWindow, LEGACY_WINDOW_KEYS};
 use indexmap::IndexMap;
-mod fields;
-use fields::{ids, object, own_id, rows};
+use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use std::collections::HashSet;
 
@@ -201,6 +200,53 @@ fn read_session(dir: &DataDir, name: &str) -> Result<Option<ReadSession>, &'stat
     upgraded(value).map(|(doc, from)| Some((doc, from, bytes)))
 }
 
+fn rows<T: DeserializeOwned>(
+    doc: &mut Map<String, Value>,
+    key: &str,
+    valid: fn(&Value) -> bool,
+    dropped: &mut usize,
+) -> Vec<T> {
+    let list = match doc.shift_remove(key) {
+        Some(Value::Array(list)) => list,
+        Some(_) => {
+            *dropped += 1;
+            return Vec::new();
+        }
+        None => return Vec::new(),
+    };
+    let total = list.len();
+    let parsed: Vec<T> = list
+        .into_iter()
+        .filter(valid)
+        .filter_map(|row| serde_json::from_value(row).ok())
+        .collect();
+    *dropped += total - parsed.len();
+    parsed
+}
+
+fn ids<T: From<String>>(doc: &mut Map<String, Value>, key: &str) -> Vec<T> {
+    crate::json::strings(doc.shift_remove(key).as_ref())
+        .into_iter()
+        .filter(|id| crate::ids::is_own_id(id))
+        .map(T::from)
+        .collect()
+}
+
+fn own_id<T: From<String>>(doc: &mut Map<String, Value>, key: &str) -> Option<T> {
+    doc.shift_remove(key).and_then(|v| {
+        v.as_str()
+            .filter(|id| crate::ids::is_own_id(id))
+            .map(|id| T::from(id.to_owned()))
+    })
+}
+
+fn object(doc: &mut Map<String, Value>, key: &str) -> Fields {
+    match doc.shift_remove(key) {
+        Some(Value::Object(fields)) => fields,
+        _ => Fields::new(),
+    }
+}
+
 pub fn session_from_doc(mut doc: Map<String, Value>, options: LoadOptions) -> (SessionData, usize) {
     let shape = listed_rows(&mut doc);
     let mut dropped = usize::from(shape.misfiled);
@@ -239,7 +285,7 @@ pub fn session_from_doc(mut doc: Map<String, Value>, options: LoadOptions) -> (S
         options.retired_defaults_wait_for_sync,
     );
     let infer_containers = !settings_fields.contains_key("containersEnabled");
-    let mut settings = Settings::from_value(Some(&Value::Object(settings_fields)));
+    let settings = Settings::from_value(Some(&Value::Object(settings_fields)));
     let sidebar_against_setting = Value::Bool(settings.auto_hide_tabs);
     let windows_against_auto_hide_tabs = windows
         .iter()
@@ -343,15 +389,6 @@ pub fn session_from_doc(mut doc: Map<String, Value>, options: LoadOptions) -> (S
     ) {
         owned_container(&snapshot.profile_id, &mut snapshot.container_id);
     }
-    if infer_containers {
-        settings.containers_enabled = profiles.values().any(|p| {
-            !p.containers.is_empty() && p.containers != crate::profiles::default_containers(&p.id)
-        }) || tabs.iter().any(|t| t.container_id.is_some())
-            || closed.snapshots().any(|t| t.container_id.is_some())
-            || parked_pins
-                .values()
-                .any(|park| park.tabs.iter().any(|t| t.snapshot.container_id.is_some()));
-    }
     dropped += parked_listed - parked_pins.len();
     let keyed = |listed: usize, kept: usize, dropped: &mut usize| *dropped += listed - kept;
     let windows_listed = windows.len();
@@ -369,7 +406,7 @@ pub fn session_from_doc(mut doc: Map<String, Value>, options: LoadOptions) -> (S
     let splits: IndexMap<SplitId, SplitView> =
         splits.into_iter().map(|v| (v.id.clone(), v)).collect();
     keyed(splits_listed, splits.len(), &mut dropped);
-    let data = SessionData {
+    let mut data = SessionData {
         profiles,
         profile_order: ids(&mut doc, "profileOrder"),
         orphaned_profile_data: crate::json::strings(
@@ -406,6 +443,7 @@ pub fn session_from_doc(mut doc: Map<String, Value>, options: LoadOptions) -> (S
             })
             .collect(),
     };
+    super::profile_config::infer_containers(&mut data, infer_containers);
     (data, dropped)
 }
 

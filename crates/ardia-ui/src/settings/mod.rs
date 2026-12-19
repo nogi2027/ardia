@@ -1241,6 +1241,162 @@ impl SettingsWindowView {
         cx.notify();
     }
 
+    fn on_rename_input(
+        &mut self,
+        _: &Entity<TextInput>,
+        event: &InputEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            InputEvent::Submit(_) => self.rename_profile(window, cx),
+            InputEvent::Cancel => self.dismiss_top(window, cx),
+            _ => {}
+        }
+    }
+
+    fn profile_menu(
+        &mut self,
+        profile: ardia_state::ProfileId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::host::NativeMenuItem;
+        let Some(found) = self.state.profile(profile.as_str()) else {
+            return;
+        };
+        let color = Some(found.color.preset());
+        let shares_top_apps =
+            (!ardia_state::profile_circles::sharing_profiles(&self.state, &profile).is_empty())
+                .then_some(found.share_top_apps());
+        let colors = ardia_theme::ProfileColor::ALL
+            .into_iter()
+            .map(|c| {
+                NativeMenuItem::new(&format!("color:{}", c.key()), c.spec().name, "")
+                    .swatch(c.spec().swatch.to_u32() >> 8)
+                    .checked(color == Some(c))
+            })
+            .collect();
+        let is_default = self.state.settings.default_profile_id == profile.as_str();
+        let spaces = self.state.settings.spaces_enabled;
+        let only = self.state.profile_order.len() <= 1
+            || (spaces && !ardia_state::profile_circles::can_delete_space(&self.state, &profile));
+        let items = vec![
+            NativeMenuItem::new("rename", "Rename…", "pencil"),
+            NativeMenuItem::new(
+                "icon",
+                if found.icon.is_some() {
+                    "Change Icon…"
+                } else {
+                    "Add Icon…"
+                },
+                "photo",
+            ),
+            NativeMenuItem::new("color", "Color", "paintpalette").children(colors),
+            NativeMenuItem::separator(),
+        ];
+        let mut items = items;
+        if let Some(on) = shares_top_apps.filter(|_| !spaces) {
+            items.push(
+                NativeMenuItem::new("topApps", "Share Top Apps", "square.grid.2x2").checked(on),
+            );
+            items.push(NativeMenuItem::separator());
+        }
+        let (details, default, delete) = if spaces {
+            ("Show Space Details", "Make Default Space", "Delete Space…")
+        } else {
+            (
+                "Show Profile Details",
+                "Make Default Profile",
+                "Delete Profile…",
+            )
+        };
+        items.extend([
+            NativeMenuItem::new("details", details, "info.circle"),
+            NativeMenuItem::new("default", default, "star").enabled(!is_default),
+            NativeMenuItem::separator(),
+            NativeMenuItem::new("delete", delete, "trash").enabled(!only),
+        ]);
+        let trigger = gpui::Bounds::new(window.mouse_position(), gpui::Size::default());
+        let choice = fitted_menu::Popup::show(
+            &self.popup,
+            self.host.as_ref(),
+            items,
+            trigger,
+            self.look.p,
+            window,
+            cx,
+        );
+        cx.spawn_in(window, async move |view, cx| {
+            let Ok(Some(choice)) = choice.await else {
+                return;
+            };
+            let _ = view.update_in(cx, |view, window, cx| {
+                view.pick_profile_menu(profile, &choice, window, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn pick_profile_menu(
+        &mut self,
+        profile: ardia_state::ProfileId,
+        choice: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(key) = choice.strip_prefix("color:") {
+            if let Some(color) = ardia_theme::ProfileColor::ALL
+                .into_iter()
+                .find(|c| c.key() == key)
+            {
+                self.host.dispatch(Action::UpdateProfile {
+                    profile,
+                    patch: ardia_state::ProfilePatch {
+                        color: Some(color),
+                        ..ardia_state::ProfilePatch::default()
+                    },
+                });
+            }
+            return;
+        }
+        match choice {
+            "rename" => self.open_rename(profile, window, cx),
+            "details" => {
+                self.profile = Some(profile);
+                cx.notify();
+            }
+            "icon" => {
+                let anchor = profiles::anchor_of(&profiles::pill_anchor_key(profile.as_str()));
+                for msg in profiles::icon_picker_msgs(&profile, anchor) {
+                    self.handle(msg, window, cx);
+                }
+            }
+            "topApps" => {
+                let on = self
+                    .state
+                    .profile(profile.as_str())
+                    .is_some_and(|found| found.share_top_apps());
+                self.host.dispatch(Action::UpdateProfile {
+                    profile,
+                    patch: ardia_state::ProfilePatch {
+                        share_top_apps: Some(!on),
+                        ..ardia_state::ProfilePatch::default()
+                    },
+                });
+            }
+            "default" => self.host.dispatch(crate::settings::panes::update_settings(
+                ardia_state::settings::SettingsPatch::new()
+                    .set("defaultProfileId", profile.to_string()),
+            )),
+            "delete" => {
+                self.profile = Some(profile);
+                self.confirm_delete_profile(window, cx);
+            }
+            _ => {}
+        }
+    }
+
     fn on_new_tab_url(
         &mut self,
         input: &Entity<TextInput>,
@@ -1723,39 +1879,7 @@ impl SettingsWindowView {
                 cx.notify();
             }
             "settings:resetShortcuts" => self.confirm_shortcut_reset(window, cx),
-            "settings:createIdentity" | "settings:createIdentityHere"
-                if self.state.settings.spaces_enabled =>
-            {
-                if let Some(profile) = panes::selected_profile(self) {
-                    self.creating_identity = Some(id.ends_with("Here"));
-                    self.open_rename(profile, window, cx);
-                }
-            }
-            other
-                if other.starts_with("settings:assignIdentity:")
-                    && self.state.settings.spaces_enabled =>
-            {
-                let target =
-                    ardia_state::ProfileId::new(&other["settings:assignIdentity:".len()..]);
-                if let Some(profile) = panes::selected_profile(self) {
-                    self.assign_identity(profile, target);
-                }
-            }
-            "settings:resetIdentity" | "settings:deleteIdentity"
-                if self.state.settings.spaces_enabled =>
-            {
-                self.confirm_identity_change(id.ends_with("deleteIdentity"), window, cx);
-            }
-            "settings:renameIdentity" => {
-                if self.state.settings.spaces_enabled
-                    && let Some(profile) = panes::selected_profile(self)
-                    && let Some(owner) =
-                        ardia_state::profile_circles::data_of(&self.state, &profile)
-                {
-                    self.rename_owner = Some(owner);
-                    self.open_rename(profile, window, cx);
-                }
-            }
+            other if self.identity_command(other, window, cx) => {}
             "settings:deleteProfile" => self.confirm_delete_profile(window, cx),
             other if other.starts_with("settings:hoverShortcut:") => {
                 let rest = &other["settings:hoverShortcut:".len()..];
@@ -2152,6 +2276,7 @@ impl SettingsWindowView {
 
     fn pane_list(&self) -> AnyElement {
         let p = self.look.p;
+        let panes = Pane::visible(self.state.settings.spaces_enabled);
         div()
             .id("settings-panes")
             .flex_1()
@@ -2162,7 +2287,7 @@ impl SettingsWindowView {
             .flex()
             .flex_col()
             .gap(px(space::XXS))
-            .children(Pane::visible(self.state.settings.spaces_enabled).map(|pane| {
+            .children(panes.map(|pane| {
                 let index = pane.index();
                 let row = ListRow::new(("settings-pane", index), &p)
                     .label(pane.label())
@@ -2298,16 +2423,11 @@ impl SettingsWindowView {
             let primary = p.text;
             let secondary = p.text_secondary;
             let section = crate::i18n::t(row.section);
-            let place = if row.section != row.title
-                && row.section != row.pane_for(&self.state.settings).title()
-            {
-                format!(
-                    "{} \u{203a} {}",
-                    row.pane_for(&self.state.settings).label(),
-                    section
-                )
+            let pane = row.pane_for(settings);
+            let place = if row.section != row.title && row.section != pane.title() {
+                format!("{} › {}", pane.label(), section)
             } else {
-                row.pane_for(&self.state.settings).label().to_owned()
+                pane.label().to_owned()
             };
             let needs = (!row.shown_in(settings, &self.system) && !row.needs.is_empty())
                 .then(|| crate::primitives::fade_label::without_orphan(crate::i18n::t(row.needs)));

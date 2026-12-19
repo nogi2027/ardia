@@ -1,7 +1,7 @@
 mod sharing;
 use crate::primitives::controls::TabControl;
 use crate::primitives::tokens::typography::TextRole;
-pub use sharing::{identity_rows, shared_data_rows, space_rows};
+pub use sharing::{identity_rows, space_rows};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -294,6 +294,37 @@ pub fn icon_control(view: &SettingsWindowView) -> AnyElement {
         .children(remove)
         .child(change)
         .into_any_element()
+}
+
+pub fn shared_data_rows(view: &SettingsWindowView) -> Vec<AnyElement> {
+    let p = view.look.p;
+    let Some(profile) = selected_profile(view) else {
+        return Vec::new();
+    };
+    let shared = profile_circles::shared_with(&view.state, &profile);
+    if shared.len() < 2 {
+        return Vec::new();
+    }
+    let profiles: Vec<&Arc<Profile>> = shared
+        .iter()
+        .filter_map(|id| view.state.profile(id.as_str()))
+        .collect();
+    let names: Vec<String> = profiles.iter().map(|found| found.name.clone()).collect();
+    let colors: Vec<Hsla> = profiles
+        .iter()
+        .map(|found| hsla(ardia_theme::profile_accent(found.look())))
+        .collect();
+    vec![extra_row(
+        &p,
+        "profile-shared-data".to_owned(),
+        Some(color_stack(&colors, p.dark)),
+        SharedString::new_static(crate::i18n::t("Shared data")),
+        Some(crate::i18n::tf(
+            "{profiles} share cookies, passwords, extensions, bookmarks and history. Each keeps its own tabs.",
+            &[("profiles", &list_of(&names, "and"))],
+        )),
+        None,
+    )]
 }
 
 pub fn sync_toggle(view: &SettingsWindowView) -> AnyElement {
@@ -840,28 +871,7 @@ pub fn profile_bar(view: &SettingsWindowView) -> AnyElement {
     let p = view.look.p;
     let mut selected = selected_profile(view);
     let profiles = if identities {
-        crate::profiles::data_groups(&view.state)
-            .into_iter()
-            .map(|group| {
-                let id = &group.profile_ids[0];
-                if selected
-                    .as_ref()
-                    .is_some_and(|key| group.profile_ids.contains(key))
-                {
-                    selected = Some(id.clone());
-                }
-                let mut pill = view.state.profiles[id].as_ref().clone();
-                pill.name = profile_circles::local_name(&view.state, &group.data_id);
-                pill.icon = view
-                    .state
-                    .settings
-                    .local_profile_icons
-                    .get(&group.data_id)
-                    .cloned();
-                pill.switcher_dot = false;
-                Arc::new(pill)
-            })
-            .collect()
+        sharing::identity_pills(view, &mut selected)
     } else {
         view.state
             .profile_order
@@ -877,16 +887,14 @@ pub fn profile_bar(view: &SettingsWindowView) -> AnyElement {
         host: Arc::clone(&view.host),
         emit: view.emit.clone(),
     };
+    let title = if view.state.settings.spaces_enabled && !identities {
+        "Create Space"
+    } else {
+        "Create Profile"
+    };
     let create = IconButton::new("profile-create", Icon::Plus, &p)
         .square(PILL_HEIGHT, capsule(PILL_HEIGHT))
-        .tooltip(
-            if view.state.settings.spaces_enabled && !identities {
-                "Create Space"
-            } else {
-                "Create Profile"
-            },
-            &p,
-        )
+        .tooltip(title, &p)
         .on_click({
             let create = view.emit.click(if identities {
                 Msg::Command("settings:createIdentity".into())

@@ -19,6 +19,20 @@ struct Group {
     icon: Option<String>,
 }
 
+pub(super) fn infer_containers(data: &mut SessionData, missing: bool) {
+    if !missing {
+        return;
+    }
+    data.settings.containers_enabled = data.profiles.values().any(|p| {
+        !p.containers.is_empty() && p.containers != crate::profiles::default_containers(&p.id)
+    }) || data.tabs.values().any(|t| t.container_id.is_some())
+        || data.closed.snapshots().any(|t| t.container_id.is_some())
+        || data
+            .parked_pins
+            .values()
+            .any(|park| park.tabs.iter().any(|t| t.snapshot.container_id.is_some()));
+}
+
 pub(crate) fn restore(dir: &DataDir, data: &mut SessionData) {
     if !data.settings.spaces_enabled {
         return;

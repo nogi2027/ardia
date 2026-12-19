@@ -4,12 +4,115 @@ mod little_ardia;
 
 use crate::host::ProfileFlagKind as Flag;
 use crate::host::UtilityWindowKind;
-mod pane;
+use crate::primitives::icons::Icon;
 use ardia_state::settings::{OnLaunch, Settings};
-pub use pane::Pane;
 
 #[cfg(test)]
 use std::collections::HashSet;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Pane {
+    General,
+    Profiles,
+    Spaces,
+    Tabs,
+    Appearance,
+    Automations,
+    Plugins,
+    Shortcuts,
+    Advanced,
+}
+
+const SECTION_ALIASES: [(&str, Pane); 19] = [
+    ("people", Pane::Profiles),
+    ("manageprofile", Pane::Profiles),
+    ("syncsetup", Pane::General),
+    ("sync", Pane::General),
+    ("privacy", Pane::General),
+    ("addresses", Pane::Profiles),
+    ("payments", Pane::Profiles),
+    ("cards", Pane::Profiles),
+    ("autofill", Pane::Profiles),
+    ("passwords", Pane::Profiles),
+    ("extensions", Pane::Profiles),
+    ("sites", Pane::Profiles),
+    ("sitesettings", Pane::Profiles),
+    ("search", Pane::General),
+    ("searchengines", Pane::General),
+    ("airtraffic", Pane::Automations),
+    ("livefolders", Pane::Automations),
+    ("calendar", Pane::Automations),
+    ("engines", Pane::Advanced),
+];
+
+impl Pane {
+    pub fn from_section(section: &str) -> Option<Pane> {
+        let section = section.to_lowercase();
+        SECTION_ALIASES
+            .iter()
+            .find(|(alias, _)| *alias == section)
+            .map(|(_, pane)| *pane)
+            .or_else(|| {
+                Pane::ALL
+                    .into_iter()
+                    .find(|pane| pane.title().eq_ignore_ascii_case(&section))
+            })
+    }
+
+    pub const ALL: [Pane; 8] = [
+        Pane::General,
+        Pane::Profiles,
+        Pane::Tabs,
+        Pane::Appearance,
+        Pane::Automations,
+        Pane::Plugins,
+        Pane::Shortcuts,
+        Pane::Advanced,
+    ];
+
+    pub const fn title(self) -> &'static str {
+        match self {
+            Pane::General => "General",
+            Pane::Profiles => "Profiles",
+            Pane::Spaces => "Spaces",
+            Pane::Tabs => "Tabs",
+            Pane::Appearance => "Appearance",
+            Pane::Automations => "Automations",
+            Pane::Plugins => "Plugins",
+            Pane::Shortcuts => "Shortcuts",
+            Pane::Advanced => "Advanced",
+        }
+    }
+
+    pub const fn symbol(self) -> &'static str {
+        match self {
+            Pane::General => "gearshape.fill",
+            Pane::Profiles => "person.2.fill",
+            Pane::Spaces => "square.stack.3d.up.fill",
+            Pane::Tabs => "square.on.square.fill",
+            Pane::Appearance => "circle.lefthalf.filled",
+            Pane::Automations => "wand.and.rays",
+            Pane::Plugins => "puzzlepiece.fill",
+            Pane::Shortcuts => "keyboard.fill",
+            Pane::Advanced => "slider.horizontal.3",
+        }
+    }
+
+    pub const fn icon(self) -> Icon {
+        match self {
+            Pane::General => Icon::Gear,
+            Pane::Profiles => Icon::PersonPair,
+            Pane::Spaces | Pane::Tabs => Icon::Tabs,
+            Pane::Appearance => Icon::HalfCircle,
+            Pane::Automations => Icon::Wand,
+            Pane::Plugins => Icon::Puzzle,
+            Pane::Shortcuts => Icon::Keyboard,
+            Pane::Advanced => Icon::Sliders,
+        }
+    }
+}
+
+mod spaces;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Act {
@@ -144,28 +247,6 @@ impl Row {
         )
     }
 
-    pub fn pane_for(&self, settings: &Settings) -> Pane {
-        if settings.spaces_enabled
-            && self.pane == Pane::Profiles
-            && (self.section == "All profiles"
-                || matches!(
-                    self.id,
-                    "profiles.profiles"
-                        | "profiles.name"
-                        | "profiles.icon"
-                        | "profiles.syncThisProfile"
-                        | "profiles.themeColor"
-                        | "profiles.deleteProfile"
-                        | "profiles.profileDownloadsFolder"
-                        | "profiles.preloadPages"
-                ))
-        {
-            Pane::Spaces
-        } else {
-            self.pane
-        }
-    }
-
     pub fn shown(&self, settings: &Settings) -> bool {
         self.shown_in(settings, &System::default())
     }
@@ -225,22 +306,8 @@ impl Row {
     }
 
     fn turned_on_by(&self, settings: &Settings, system: &System) -> bool {
-        if matches!(
-            self.id,
-            "profiles.containers" | "profiles.containerIndicator"
-        ) {
-            return settings.containers_enabled;
-        }
-        if settings.spaces_enabled
-            && matches!(
-                self.id,
-                "profiles.shareTopApps" | "profiles.clearBrowsingData"
-            )
-        {
-            return false;
-        }
-        if matches!(self.id, "profiles.localName" | "profiles.identities") {
-            return settings.spaces_enabled;
+        if let Some(shown) = self.workspace_visibility(settings) {
+            return shown;
         }
         use ardia_state::model::TabLayout;
         use ardia_state::settings::{
@@ -686,11 +753,8 @@ pub const ROWS: &[Row] = &[
     row("profiles.profiles", Profiles, "Profiles", "Profiles", Control::Custom(C::ProfileBar))
         .says("Pick one to edit it; drag to reorder. ⌃1–⌃9 switch.")
         .keys("create profile new profile delete profile reorder work personal drag switch profiles profile settings spaces"),
-    row("profiles.identities", Profiles, "Profiles", "Profiles", Control::Custom(C::ProfileBar))
-        .keys("browsing identities logins"),
-    row("profiles.localName", Profiles, "This profile", "Profile name", Button("Rename…", Act::Command("settings:renameIdentity")))
-        .explains("Spaces with this profile share logins, history and bookmarks. Its name syncs to linked devices with Spaces enabled.")
-        .keys("spaces local profile name"),
+    spaces::IDENTITIES,
+    spaces::LOCAL_NAME,
     row("profiles.name", Profiles, "This profile", "Name", Control::Custom(C::ProfileName))
         .keys("profile name rename"),
     row("profiles.icon", Profiles, "This profile", "Icon", Control::Custom(C::ProfileIcon))
@@ -1113,12 +1177,8 @@ pub const ROWS: &[Row] = &[
         .explains("Press the middle button on a page, then move the pointer to scroll. Click to stop. Takes effect after you quit and reopen Ardia.")
         .keys("autoscroll auto scroll middle click middle button wheel click scroll pan panning windows linux firefox")
         .when(MAC_ONLY, ""),
-    row("advanced.containersEnabled", Advanced, "Browsing", "Enable Containers", Toggle("containersEnabled"))
-        .explains("Keep separate sign-ins for selected tabs within a profile.")
-        .keys("containers cookies accounts"),
-    row("advanced.spacesEnabled", Advanced, "Browsing", "Enable Spaces", Toggle("spacesEnabled"))
-        .explains("Organise tabs into Spaces that can share a profile. Turning this off keeps all tabs and logins.")
-        .keys("workspaces arc profiles spaces"),
+    spaces::CONTAINERS_ENABLED,
+    spaces::SPACES_ENABLED,
     row("advanced.commandScrollZoom", Advanced, "Browsing", "Zoom pages with ⌘-scroll", Toggle("commandScrollZoom"))
         .says("Sites that use ⌘-scroll themselves, like maps, still get it.")
         .keys("scroll wheel mouse wheel command scroll cmd scroll ctrl scroll mouse zoom wheel zoom accidental zoom page zoom pinch bettermouse"),
