@@ -780,15 +780,9 @@ fn imported_spaces_rebind_after_pairing_and_keep_the_original_data_scope() {
     let child = legacy.engine.add_remote_profile(&ss).unwrap();
     legacy.cycles(2);
     let linked = &links_to(&legacy, &ws)[0];
-    assert_eq!(legacy.store.snapshot().engine_profile(&child), *linked);
-    assert!(
-        legacy
-            .store
-            .snapshot()
-            .settings
-            .local_profile_names
-            .is_empty()
-    );
+    let state = legacy.store.snapshot();
+    assert_eq!(state.engine_profile(&child), *linked);
+    assert!(state.settings.local_profile_names.is_empty());
     move_to(&a, &side, &default_profile());
     a.cycles(3);
     b.cycles(3);
@@ -798,16 +792,12 @@ fn imported_spaces_rebind_after_pairing_and_keep_the_original_data_scope() {
     );
     let replacement =
         ardia_state::profile_circles::representative(&a.store.snapshot(), owner.as_str()).unwrap();
-    let replacement = b
-        .engine
-        .add_remote_profile(&sync_id(&a, &replacement).unwrap())
-        .unwrap();
+    let sync = sync_id(&a, &replacement).unwrap();
+    let replacement = b.engine.add_remote_profile(&sync).unwrap();
     b.cycles(3);
-    assert_eq!(
-        b.store.snapshot().engine_profile(&replacement),
-        original.to_string()
-    );
-    assert_eq!(b.store.snapshot().engine_profile(&imported), "");
+    let state = b.store.snapshot();
+    assert_eq!(state.engine_profile(&replacement), original.to_string());
+    assert_eq!(state.engine_profile(&imported), "");
     move_to(&b, &original, &replacement);
     b.cycles(3);
     a.cycles(3);

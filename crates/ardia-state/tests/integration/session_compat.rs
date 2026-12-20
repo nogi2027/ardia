@@ -64,13 +64,13 @@ fn launch_stamped(doc: &Value, state: &ardia_state::state::BrowserState) -> Valu
             ("pipCaptionWeight", json!("medium")),
             ("pipCaptionPosition", json!("bottom")),
             ("pipCaptionLines", json!(2)),
+            ("spacesEnabled", json!(false)),
+            ("containersEnabled", json!(true)),
+            ("localProfileNames", json!({})),
+            ("localProfileIcons", json!({})),
         ] {
             settings.entry(key).or_insert(value);
         }
-        settings.entry("spacesEnabled").or_insert(json!(false));
-        settings.entry("containersEnabled").or_insert(json!(true));
-        settings.entry("localProfileNames").or_insert(json!({}));
-        settings.entry("localProfileIcons").or_insert(json!({}));
         settings
             .entry("tabStripMode")
             .or_insert_with(|| json!("classic"));
