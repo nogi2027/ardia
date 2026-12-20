@@ -27,12 +27,21 @@ impl Tx<'_> {
                 continue;
             }
             group.sort_by_key(|id| id.as_str() != owner);
-            let mut merged = Vec::<Container>::new();
             let mut seen = HashSet::new();
-            for member in &group {
-                for container in &self.s.profiles[member].containers {
-                    if seen.insert(container.id.clone()) {
-                        merged.push(container.clone());
+            let mut merged: Vec<_> = group
+                .iter()
+                .flat_map(|id| &self.s.profiles[id].containers)
+                .filter(|c| seen.insert(c.id.clone()))
+                .cloned()
+                .collect();
+            for id in &group[1..] {
+                for preset in crate::profiles::default_containers(id) {
+                    if merged
+                        .iter()
+                        .any(|c| c.id != preset.id && c.name == preset.name)
+                        && let Some(c) = merged.iter_mut().find(|c| **c == preset)
+                    {
+                        c.name = format!("{} ({})", c.name, self.s.profiles[id].name);
                     }
                 }
             }

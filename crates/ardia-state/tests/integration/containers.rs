@@ -428,11 +428,8 @@ fn enabling_spaces_keeps_both_work_partitions_even_without_tabs() {
     });
     w.set_setting("spacesEnabled", true);
     for id in [&home, &side] {
-        assert!(
-            partitions
-                .iter()
-                .all(|c| w.state.profiles[id].container(c).is_some())
-        );
+        assert_eq!(first_container(&w, id, "Work"), partitions[0]);
+        assert_eq!(first_container(&w, id, "Work (Side)"), partitions[1]);
     }
     check_invariants(&w.state);
 }

@@ -1416,7 +1416,7 @@ pub fn password_manager_description(
     let stored_plugin = stored_plugin(view, stored);
     let sharing: Vec<String> = profiles
         .iter()
-        .filter(|id| *id != profile)
+        .filter(|id| !view.state.settings.spaces_enabled && *id != profile)
         .filter_map(|id| view.state.profiles.get(id).map(|p| p.name.clone()))
         .collect();
     let parts: Vec<String> = [
