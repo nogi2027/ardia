@@ -4844,20 +4844,8 @@ mod little_frame_tests {
             from_sync: false,
         })
         .unwrap();
-        let side = app
-            .dispatch_action(Action::CreateProfile {
-                name: "Side".into(),
-                color: None,
-                icon: None,
-            })
-            .unwrap()
-            .profile
-            .unwrap();
-        app.dispatch_action(Action::ShareProfileData {
-            profile: side.clone(),
-            with: home.clone(),
-        })
-        .unwrap();
+        let side = create_profile(&app, "Side");
+        share_profile(&app, &side, &home);
         app.resolve_profile(&side);
         pump_settled(&app);
         assert_eq!(
@@ -4886,15 +4874,7 @@ mod little_frame_tests {
     fn clearing_profile_data_loads_an_unopened_profile() {
         let _scope = crate::control_scope::ControlScope::isolated();
         let (app, engine) = coordinator_with_mock();
-        let side = app
-            .dispatch_action(Action::CreateProfile {
-                name: "Side".into(),
-                color: None,
-                icon: None,
-            })
-            .unwrap()
-            .profile
-            .unwrap();
+        let side = create_profile(&app, "Side");
         assert!(app.engine_profile(&side).is_none());
         let reply = app.clear_browsing_data_for(
             side.clone(),
@@ -4912,7 +4892,7 @@ mod little_frame_tests {
             engine
                 .calls()
                 .iter()
-                .any(|call| matches!(call,MockCall::ClearBrowsingData(id,_) if *id == loaded))
+                .any(|call| matches!(call, MockCall::ClearBrowsingData(id, _) if *id == loaded))
         );
     }
 

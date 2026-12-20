@@ -1,5 +1,7 @@
 use super::*;
+use crate::i18n::t;
 use crate::settings::panes;
+use ardia_state::settings::SettingsPatch;
 
 fn choice(label: String, checked: bool, msg: Msg) -> panes::PopupItem {
     panes::PopupItem {
@@ -9,6 +11,23 @@ fn choice(label: String, checked: bool, msg: Msg) -> panes::PopupItem {
         verbatim: true,
         msgs: vec![msg],
     }
+}
+
+fn row(
+    view: &SettingsWindowView,
+    id: &str,
+    title: &'static str,
+    detail: Option<String>,
+    control: Option<AnyElement>,
+) -> AnyElement {
+    extra_row(
+        &view.look.p,
+        id.into(),
+        None,
+        t(title).into(),
+        detail,
+        control,
+    )
 }
 
 pub fn space_rows(view: &SettingsWindowView) -> Vec<AnyElement> {
@@ -31,7 +50,7 @@ pub fn space_rows(view: &SettingsWindowView) -> Vec<AnyElement> {
         })
         .collect::<Vec<_>>();
     items.push(choice(
-        crate::i18n::t("New Profile…").to_string(),
+        t("New Profile…").to_string(),
         false,
         Msg::Command("settings:createIdentityHere".into()),
     ));
@@ -44,9 +63,9 @@ pub fn space_rows(view: &SettingsWindowView) -> Vec<AnyElement> {
         items,
     );
     let found = &state.profiles[&id];
-    let mode = if found.top_apps == ardia_state::profiles::TopAppSharing::All {
+    let mode = if found.global_top_apps() {
         "All"
-    } else if found.share_top_apps() {
+    } else if found.share_top_apps {
         "Profile"
     } else {
         "None"
@@ -55,7 +74,7 @@ pub fn space_rows(view: &SettingsWindowView) -> Vec<AnyElement> {
         .into_iter()
         .map(|label| {
             choice(
-                crate::i18n::t(label).to_string(),
+                t(label).to_string(),
                 label == mode,
                 Msg::Store(Action::UpdateProfile {
                     profile: id.clone(),
@@ -80,20 +99,18 @@ pub fn space_rows(view: &SettingsWindowView) -> Vec<AnyElement> {
         _ => "Only this Space uses these Top Apps.",
     };
     vec![
-        extra_row(
-            &view.look.p,
-            "space-profile".into(),
-            None,
-            crate::i18n::t("Profile").into(),
-            Some(crate::i18n::t(switching).to_string()),
+        row(
+            view,
+            "space-profile",
+            "Profile",
+            Some(t(switching).into()),
             Some(select),
         ),
-        extra_row(
-            &view.look.p,
-            "space-sharing".into(),
-            None,
-            crate::i18n::t("Share Top Apps with").into(),
-            Some(crate::i18n::t(detail).to_string()),
+        row(
+            view,
+            "space-sharing",
+            "Share Top Apps with",
+            Some(t(detail).into()),
             Some(sharing),
         ),
     ]
@@ -130,59 +147,34 @@ pub fn identity_rows(view: &SettingsWindowView) -> Vec<AnyElement> {
             choice(
                 icon_title(candidate.as_deref()),
                 candidate.as_deref() == icon,
-                Msg::Store(Action::UpdateSettings {
-                    patch: ardia_state::settings::SettingsPatch::new()
-                        .set("localProfileIcons", icons),
-                    from_sync: false,
-                }),
+                panes::patch(SettingsPatch::new().set("localProfileIcons", icons)),
             )
         })
         .collect();
     let select = panes::popup(view, "identity-icon", icon_title(icon), 140., false, items);
+    let action = |key: &'static str, title: &'static str, command: &'static str| {
+        PushButton::new(key, title, &view.look.p)
+            .on_click(view.emit.click(Msg::Command(command.into())))
+    };
+    let actions = div()
+        .flex()
+        .items_center()
+        .gap(px(space::M))
+        .child(action("reset-identity", "Reset…", "settings:resetIdentity"))
+        .child(
+            action("delete-identity", "Delete…", "settings:deleteIdentity")
+                .disabled(!profile_circles::can_delete_profile(state, &id)),
+        );
+    let spaces = list_of(&names, "and");
     vec![
-        extra_row(
-            &view.look.p,
-            "identity-icon".into(),
+        row(view, "identity-icon", "Profile icon", None, Some(select)),
+        row(view, "identity-spaces", "Spaces", Some(spaces), None),
+        row(
+            view,
+            "identity-actions",
+            "Profile data",
             None,
-            crate::i18n::t("Profile icon").into(),
-            None,
-            Some(select),
-        ),
-        extra_row(
-            &view.look.p,
-            "identity-spaces".into(),
-            None,
-            crate::i18n::t("Spaces").into(),
-            Some(list_of(&names, "and")),
-            None,
-        ),
-        extra_row(
-            &view.look.p,
-            "identity-actions".into(),
-            None,
-            crate::i18n::t("Profile data").into(),
-            None,
-            Some(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(space::M))
-                    .child(
-                        PushButton::new("reset-identity", "Reset…", &view.look.p).on_click(
-                            view.emit
-                                .click(Msg::Command("settings:resetIdentity".into())),
-                        ),
-                    )
-                    .child(
-                        PushButton::new("delete-identity", "Delete…", &view.look.p)
-                            .disabled(!profile_circles::can_delete_profile(state, &id))
-                            .on_click(
-                                view.emit
-                                    .click(Msg::Command("settings:deleteIdentity".into())),
-                            ),
-                    )
-                    .into_any_element(),
-            ),
+            Some(actions.into_any_element()),
         ),
     ]
 }

@@ -848,7 +848,7 @@ fn profile_icon_picker_shared_top_apps_and_new_tab_url(cx: &mut TestAppContext) 
     assert!(
         snap()
             .profile(id.as_str())
-            .is_some_and(|p| p.share_top_apps())
+            .is_some_and(|p| p.share_top_apps)
     );
 
     let browser = Browser::open(cx);
@@ -1400,7 +1400,10 @@ fn profiles_show_one_pill_per_identity_and_spaces_can_switch(cx: &mut TestAppCon
     handle
         .update(cx, |view, window, cx| {
             view.handle(
-                crate::msg::Msg::Command(format!("settings:assignIdentity:{}", ids[2]).into()),
+                crate::msg::Msg::Store(Action::MoveSpace(
+                    ids[1].clone(),
+                    ardia_state::profile_circles::Destination::Existing(ids[2].clone()),
+                )),
                 window,
                 cx,
             )

@@ -114,7 +114,7 @@ fn with_work_profile() -> (World, ProfileId) {
     let work = ProfileId::new("work");
     let mut s = w.state;
     let mut p = Profile::new(work.clone(), "Work", ardia_theme::ProfileColor::Plum, 0);
-    p.top_apps = ardia_state::profiles::TopAppSharing::Profile;
+    p.share_top_apps = true;
     p.data_id = Some(ProfileId::default_profile().to_string());
     Arc::make_mut(&mut s.profiles).insert(work.clone(), Arc::new(p));
     Arc::make_mut(&mut s.profile_order).push(work.clone());
@@ -286,11 +286,7 @@ fn pinned_group_edits_with_missing_tiles(missing: usize) {
     for id in shared.iter().skip(1).chain([&independent]) {
         let mut profile = Profile::new(id.clone(), id.as_str(), ardia_theme::ProfileColor::Plum, 0);
         profile.data_id = Some(personal.to_string());
-        profile.top_apps = if id != &independent {
-            ardia_state::profiles::TopAppSharing::Profile
-        } else {
-            ardia_state::profiles::TopAppSharing::None
-        };
+        profile.share_top_apps = id != &independent;
         Arc::make_mut(&mut w.state.profiles).insert(id.clone(), Arc::new(profile));
         Arc::make_mut(&mut w.state.profile_order).push(id.clone());
     }
@@ -745,22 +741,12 @@ fn global_shortcuts_copy_tiles_but_never_share_live_pages_between_identities() {
     let a = w.open();
     let b = w.open();
     let home = w.default_profile();
-    let work = w
-        .act(Action::CreateProfile {
-            name: "Work".into(),
-            color: None,
-            icon: None,
-        })
-        .profile
-        .unwrap();
+    let work = w.create_profile("Work");
     w.act(Action::SwitchProfile {
         window: b.clone(),
         profile: work.clone(),
     });
-    w.act(Action::UpdateSettings {
-        patch: ardia_state::settings::SettingsPatch::new().set("spacesEnabled", true),
-        from_sync: false,
-    });
+    w.set_setting("spacesEnabled", true);
     for id in [&home, &work] {
         w.act(Action::UpdateProfile {
             profile: id.clone(),
@@ -799,10 +785,7 @@ fn restoring_a_shared_space_does_not_duplicate_parked_shortcuts_with_new_keys() 
     let (mut w, _) = with_work_profile();
     let home = w.default_profile();
     let window = w.open();
-    w.act(Action::UpdateSettings {
-        patch: ardia_state::settings::SettingsPatch::new().set("spacesEnabled", true),
-        from_sync: false,
-    });
+    w.set_setting("spacesEnabled", true);
     share_top_apps(&mut w);
     pin_tile(&mut w, &window, "https://mail.example/");
     let tile = w

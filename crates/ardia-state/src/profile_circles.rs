@@ -18,22 +18,9 @@ pub fn data_of(state: &BrowserState, id: &ProfileId) -> Option<String> {
 
 pub fn representative(state: &BrowserState, owner: &str) -> Option<ProfileId> {
     let original = ProfileId::new(owner);
-    if state
-        .profiles
-        .get(&original)
-        .is_some_and(|p| p.data_id.is_none())
-    {
-        return Some(original);
-    }
-    state
-        .profile_order
-        .iter()
-        .find(|id| {
-            state
-                .profiles
-                .get(*id)
-                .is_some_and(|p| p.data_id.as_deref() == Some(owner))
-        })
+    std::iter::once(&original)
+        .chain(state.profile_order.iter())
+        .find(|id| data_of(state, id).as_deref() == Some(owner))
         .cloned()
 }
 
@@ -66,17 +53,15 @@ pub fn local_name(state: &BrowserState, owner: &str) -> String {
         .get(owner)
         .cloned()
         .unwrap_or_else(|| {
-            let mut seen = Vec::new();
-            for profile in state.profiles.values() {
-                let key = profile.data_id.as_deref().unwrap_or(profile.id.as_str());
-                if !seen.contains(&key) {
-                    seen.push(key);
-                }
-                if key == owner {
-                    break;
-                }
-            }
-            format!("Unnamed Profile {}", seen.len().max(1))
+            let owners: indexmap::IndexSet<_> = state
+                .profiles
+                .values()
+                .map(|p| p.data_id.as_deref().unwrap_or(p.id.as_str()))
+                .collect();
+            format!(
+                "Unnamed Profile {}",
+                owners.get_index_of(owner).unwrap_or(0) + 1
+            )
         })
 }
 
@@ -119,7 +104,7 @@ pub fn top_app_siblings(state: &BrowserState, id: &ProfileId) -> Vec<ProfileId> 
         state
             .profiles
             .get(profile)
-            .is_some_and(|found| found.share_top_apps())
+            .is_some_and(|found| found.share_top_apps)
     };
     if !shares(id) {
         return Vec::new();
@@ -150,7 +135,7 @@ pub fn top_apps_description(state: &BrowserState, id: &ProfileId) -> String {
     let own = !state
         .profiles
         .get(id)
-        .is_some_and(|found| found.share_top_apps());
+        .is_some_and(|found| found.share_top_apps);
     if own {
         return "Keeps its own Top Apps.".to_owned();
     }
@@ -231,6 +216,66 @@ mod tests {
         );
         assert_eq!(local_name(&state, home.as_str()), "Unnamed Profile 2");
         assert_eq!(state.profiles[&work].name, "Work");
+    }
+
+    #[test]
+    fn moving_the_parent_preserves_its_folder_and_recovers_its_name() {
+        use crate::persistence::{
+            DataDir, Limits, profile_config, session::session_from_doc, written::Written,
+        };
+        let (mut initial, owner, side, work) = three_profiles();
+        let settings = std::sync::Arc::make_mut(&mut initial.settings);
+        settings.spaces_enabled = true;
+        settings
+            .local_profile_names
+            .insert(owner.to_string(), "Personal".into());
+        let store = BrowserStore::in_memory(initial, IdGen::new(1));
+        let move_to_work = |id| {
+            store
+                .dispatch(Action::MoveSpace(id, Destination::Existing(work.clone())))
+                .unwrap()
+        };
+        move_to_work(owner.clone());
+        let state = store.snapshot();
+        assert_eq!(state.profiles.len(), 3);
+        assert!(!can_delete_profile(&state, &work));
+        assert!(
+            store
+                .dispatch(Action::DeleteProfile {
+                    profile: owner.clone()
+                })
+                .is_err()
+        );
+        assert_eq!(state.engine_profile(&side), owner.to_string());
+        let root = tempfile::tempdir().unwrap();
+        let dir = DataDir::new(root.path());
+        let save = || profile_config::save(&dir, &state, &mut Written::default()).unwrap();
+        let read = || {
+            dir.read_json("profiles.json", Limits::CONFIG)
+                .unwrap()
+                .unwrap()
+        };
+        save();
+        assert_eq!(read()["profiles"][owner.as_str()]["parent"], side.as_str());
+        assert_eq!(read()["profiles"][work.as_str()]["parent"], work.as_str());
+        let (mut data, _) = session_from_doc(
+            state.to_session_value().as_object().unwrap().clone(),
+            Default::default(),
+        );
+        data.settings.local_profile_names.clear();
+        profile_config::restore(&dir, &mut data);
+        assert_eq!(
+            data.settings.local_profile_names[owner.as_str()],
+            "Personal"
+        );
+        dir.write_atomic("profiles.json", br#"{"version":2}"#)
+            .unwrap();
+        save();
+        assert_eq!(read()["version"], 2);
+        move_to_work(side);
+        let after = store.snapshot();
+        assert_eq!(after.profiles.len(), 4);
+        assert!(representative(&after, owner.as_str()).is_some());
     }
 
     #[test]

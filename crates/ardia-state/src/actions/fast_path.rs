@@ -64,9 +64,7 @@ impl BrowserState {
             })
             && ((self.persisted.top_apps_merged.is_empty()
                 && !self.profiles.values().any(|p| {
-                    p.share_top_apps()
-                        || (self.settings.spaces_enabled
-                            && p.top_apps == crate::profiles::TopAppSharing::All)
+                    p.share_top_apps || (self.settings.spaces_enabled && p.global_top_apps())
                 }))
                 || self.persisted.top_apps_merged == top_app_mirror::circles_key(self))
     }

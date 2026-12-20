@@ -423,7 +423,7 @@ pub fn share_top_apps_rows(view: &SettingsWindowView) -> Vec<AnyElement> {
     ids.into_iter()
         .filter_map(|id| {
             let found = view.state.profile(id.as_str())?;
-            let on = found.share_top_apps();
+            let on = found.share_top_apps;
             let target = id.clone();
             let toggle = row_toggle(
                 view,

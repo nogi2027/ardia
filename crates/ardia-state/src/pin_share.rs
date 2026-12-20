@@ -60,7 +60,7 @@ pub fn is_top_app(tab: &Tab) -> bool {
 
 fn sharing_data_of<'a>(s: &'a BrowserState, profile: &ProfileId) -> Option<&'a str> {
     let p = s.profiles.get(profile)?;
-    p.share_top_apps()
+    p.share_top_apps
         .then(|| p.data_id.as_deref().unwrap_or(p.id.as_str()))
 }
 
@@ -1116,11 +1116,11 @@ pub(crate) mod tests {
         let mut s = two_windows();
         let work = ProfileId::new("work");
         let mut p = Profile::new(work.clone(), "Work", ardia_theme::ProfileColor::Plum, 0);
-        p.top_apps = crate::profiles::TopAppSharing::Profile;
+        p.share_top_apps = true;
         p.data_id = Some("default".into());
         Arc::make_mut(&mut s.profiles).insert(work.clone(), Arc::new(p));
         let mut me = (*s.profiles[&ProfileId::default_profile()]).clone();
-        me.top_apps = crate::profiles::TopAppSharing::Profile;
+        me.share_top_apps = true;
         Arc::make_mut(&mut s.profiles).insert(me.id.clone(), Arc::new(me));
         Arc::make_mut(&mut s.profile_order).push(work.clone());
         assert!(top_apps_shared(&s, &ProfileId::default_profile(), &work));

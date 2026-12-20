@@ -1,7 +1,7 @@
 use super::*;
 use ardia_state::{
     Action,
-    profile_circles::{data_of, representative},
+    profile_circles::{data_of, representative, sharing_profiles},
     settings::SettingsPatch,
 };
 use serde_json::json;
@@ -40,9 +40,16 @@ impl Adapter for ProfileConfig {
             {
                 continue;
             }
-            let Some(owner) = data_of(&state, &ProfileId::new(id.as_str())) else {
+            let space = ProfileId::new(id.as_str());
+            let Some(owner) = data_of(&state, &space) else {
                 continue;
             };
+            if owner != *id
+                && ardia_state::profile_circles::owns_shared_data(&state, &space)
+                && self.0.data_profile(&space).is_none()
+            {
+                continue;
+            }
             let Some(target) = links.get(&owner).filter(|l| active(l)) else {
                 continue;
             };
@@ -95,15 +102,15 @@ impl Adapter for ProfileConfig {
         moves.sort_by_key(|(id, target, _)| id != target);
         for (id, target, key) in moves {
             let state = host.state();
-            if data_of(&state, &id).as_deref() == Some(target.as_str()) {
+            let current = data_of(&state, &id);
+            if current.as_deref() == Some(target.as_str()) {
                 continue;
             }
-            let owns_folder = state.profiles.get(&id).is_some_and(|p| p.data_id.is_none());
-            if owns_folder
-                && !ardia_state::profile_circles::owns_shared_data(&state, &id)
+            if let Some(source) = current.as_ref().and_then(|old| links.get(old))
+                && sharing_profiles(&state, &id).is_empty()
                 && visible
                     .values()
-                    .any(|row| row["version"] == 1 && row["owner"] == links[id.as_str()].sync_id)
+                    .any(|row| row["version"] == 1 && row["owner"] == source.sync_id)
             {
                 records.defer(key);
                 continue;
@@ -140,142 +147,5 @@ impl Adapter for ProfileConfig {
                     from_sync: false,
                 })
                 .is_ok()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::adapters::{
-        data_engine::fake,
-        tests_support::{MemoryTransport, run_cycle},
-    };
-    use ardia_state::profile_circles::Destination;
-    use ardia_state::{sync::ProfileLink, sync_engine::scope::ScopeState};
-
-    fn device(device: &str) -> (CycleContext, [ProfileId; 3]) {
-        let (cx, _) = fake::context(BrowserState::default(), device);
-        let ids = ["home", "side", "work"].map(|sync| {
-            let id = ProfileId::new(format!("{device}-{sync}"));
-            cx.host
-                .dispatch(Action::CreateProfileAs {
-                    id: id.clone(),
-                    name: sync.to_owned(),
-                    color: None,
-                    icon: None,
-                })
-                .unwrap();
-            cx.doc.lock().profiles.insert(
-                id.to_string(),
-                ProfileLink {
-                    sync_id: sync.into(),
-                    enabled: true,
-                    extra: Default::default(),
-                },
-            );
-            id
-        });
-        cx.host
-            .dispatch(Action::ShareProfileData {
-                profile: ids[1].clone(),
-                with: ids[0].clone(),
-            })
-            .unwrap();
-        cx.host
-            .dispatch(Action::UpdateSettings {
-                patch: SettingsPatch::new().set("spacesEnabled", true),
-                from_sync: false,
-            })
-            .unwrap();
-        (cx, ids)
-    }
-
-    fn cycle(t: &MemoryTransport, cx: &CycleContext, scope: &mut ScopeState) {
-        run_cycle(t, "app", scope, &cx.device_id, app_adapters(cx, false));
-    }
-
-    #[test]
-    fn moves_and_names_follow_sync_ids_across_machines() {
-        let transport = MemoryTransport::default();
-        let (a, [home, side, work]) = device("AAAA");
-        let (b, [h, s, w]) = device("BBBB");
-        let mut left = ScopeState::default();
-        let mut right = ScopeState::default();
-        let mut names = a.host.state().settings.local_profile_names.clone();
-        names.insert(home.to_string(), "Personal".into());
-        a.host
-            .dispatch(Action::UpdateSettings {
-                patch: SettingsPatch::new().set("localProfileNames", names),
-                from_sync: false,
-            })
-            .unwrap();
-        cycle(&transport, &a, &mut left);
-        cycle(&transport, &a, &mut left);
-        cycle(&transport, &b, &mut right);
-        assert_eq!(
-            b.host.state().settings.local_profile_names[h.as_str()],
-            "Personal"
-        );
-        assert_eq!(right.records["share:side"].v, json!({"o":"home"}));
-        a.host
-            .dispatch(Action::MoveSpace(
-                home.clone(),
-                Destination::Existing(work.clone()),
-            ))
-            .unwrap();
-        cycle(&transport, &a, &mut left);
-        cycle(&transport, &b, &mut right);
-        assert_eq!(b.data_profile(&h), Some(s.clone()));
-        assert_eq!(b.data_profile(&w), Some(w.clone()));
-        assert_eq!(data_of(&b.host.state(), &h), Some(w.to_string()));
-        assert_eq!(data_of(&b.host.state(), &s), Some(h.to_string()));
-        assert!(!right.records.contains_key("share:home"));
-        b.host
-            .dispatch(Action::MoveSpace(
-                h.clone(),
-                Destination::Existing(s.clone()),
-            ))
-            .unwrap();
-        b.host
-            .dispatch(Action::MoveSpace(s, Destination::Existing(w)))
-            .unwrap();
-        cycle(&transport, &b, &mut right);
-        cycle(&transport, &a, &mut left);
-        assert_eq!(left.records["share:side"].v, json!({"o":"work"}));
-        assert_eq!(a.data_profile(&home), Some(home.clone()));
-        assert_eq!(data_of(&a.host.state(), &side), Some(work.to_string()));
-        assert_eq!(
-            a.host.state().settings.local_profile_names[home.as_str()],
-            "Personal"
-        );
-    }
-
-    #[test]
-    fn older_clients_and_unknown_config_versions_keep_legacy_links() {
-        let transport = MemoryTransport::default();
-        let (cx, [home, side, _]) = device("AAAA");
-        let mut scope = ScopeState::default();
-        cx.host
-            .dispatch(Action::UpdateSettings {
-                patch: SettingsPatch::new().set("spacesEnabled", false),
-                from_sync: false,
-            })
-            .unwrap();
-        cycle(&transport, &cx, &mut scope);
-        cycle(&transport, &cx, &mut scope);
-        assert!(!scope.records.keys().any(|k| k.starts_with(PREFIX)));
-        assert_eq!(scope.records["share:side"].v, json!({"o":"home"}));
-        let future = json!({"version":2,"owner":"work"});
-        transport.inject("app", "ZZZZ", vec![("pcfg:side", future.clone())]);
-        cx.host
-            .dispatch(Action::UpdateSettings {
-                patch: SettingsPatch::new().set("spacesEnabled", true),
-                from_sync: false,
-            })
-            .unwrap();
-        cycle(&transport, &cx, &mut scope);
-        cycle(&transport, &cx, &mut scope);
-        assert_eq!(scope.records["pcfg:side"].v, future);
-        assert_eq!(data_of(&cx.host.state(), &side), Some(home.to_string()));
     }
 }

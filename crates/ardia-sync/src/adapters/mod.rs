@@ -168,26 +168,27 @@ impl CycleContext {
 
     pub fn data_profile(&self, id: &ProfileId) -> Option<ProfileId> {
         let state = self.view.state();
-        if state.profiles.get(id).is_some_and(|p| p.data_id.is_none()) {
+        if state.profiles.get(id)?.data_id.is_none() {
             return self.view.member(id).then(|| id.clone());
         }
         let doc = self.doc.lock();
         state
-            .profile_order
-            .iter()
-            .find(|other| {
-                state.profiles[*other].data_id.as_deref() == Some(id.as_str())
+            .profiles
+            .values()
+            .find(|p| {
+                p.data_id.as_deref() == Some(id.as_str())
                     && doc
                         .profiles
-                        .get(other.as_str())
+                        .get(p.id.as_str())
                         .is_some_and(profile_config::active)
-                    && self.view.member(other)
+                    && self.view.member(&p.id)
             })
-            .cloned()
+            .map(|p| p.id.clone())
     }
 
     pub fn type_synced(&self, data_type: &str, profile: &ProfileId) -> bool {
-        let owns_data = self.data_profile(profile).is_some();
+        let owns_data =
+            !matches!(data_type, "tabs" | "pinned") && self.data_profile(profile).is_some();
         type_synced_for(&self.doc.lock(), data_type, owns_data)
     }
 
@@ -603,11 +604,15 @@ fn profile_adapter_list(
     force_passwords: bool,
 ) -> Vec<Box<dyn Adapter>> {
     let mut list: Vec<Box<dyn Adapter>> = Vec::new();
-    list.extend(pinned::adapters(cx, profile, cx.types_synced("pinned")));
+    list.extend(pinned::adapters(
+        cx,
+        profile,
+        cx.type_synced("pinned", profile),
+    ));
     list.push(Box::new(InTodaysNames(tabs::DeviceTabsAdapter::new(
         cx,
         profile,
-        !cx.types_synced("tabs"),
+        !cx.type_synced("tabs", profile),
     ))));
     list.push(Box::new(tabs::SentTabsAdapter::new(cx, profile)));
     if let Some(data) = cx.data_profile(profile) {

@@ -246,13 +246,11 @@ impl Adapter for SharedDataAdapter {
             }
             let key = format!("{SHARE}{}", link.sync_id);
             let removed_elsewhere = cx.known(&key) && cx.remote(&key).is_some_and(Value::is_null);
+            let config = format!("{}{}", super::profile_config::PREFIX, link.sync_id);
             let moved = state.settings.spaces_enabled
+                && !cx.state().unapplied.contains(&config)
                 && cx
-                    .base(&format!(
-                        "{}{}",
-                        super::profile_config::PREFIX,
-                        link.sync_id
-                    ))
+                    .base(&config)
                     .is_some_and(|old| old["version"] == 1 && old["owner"] != all[&owner].sync_id);
             if moved || removed_elsewhere || !cx.known(&key) {
                 values.insert(key, json!({ "o": all[&owner].sync_id }));
@@ -533,7 +531,7 @@ impl ProfileFlagAdapter {
 
     fn on(&self, profile: &ardia_state::profiles::Profile) -> bool {
         match self.flag {
-            Flag::TopApps => profile.share_top_apps(),
+            Flag::TopApps => profile.share_top_apps,
             Flag::OpenTabs => profile.sync_tabs,
         }
     }
@@ -614,7 +612,7 @@ impl Adapter for ProfileFlagAdapter {
                     .state()
                     .profiles
                     .get(&profile)
-                    .is_some_and(|found| found.share_top_apps() != on);
+                    .is_some_and(|found| found.share_top_apps != on);
             let patch = match self.flag {
                 Flag::TopApps => ProfilePatch {
                     share_top_apps: Some(on),

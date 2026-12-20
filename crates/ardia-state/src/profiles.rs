@@ -223,53 +223,6 @@ fn lenient_containers<'de, D: Deserializer<'de>>(
         .collect())
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(from = "SharingFlags", into = "SharingFlags")]
-pub enum TopAppSharing {
-    #[default]
-    None,
-    Profile,
-    All,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SharingFlags {
-    #[serde(
-        default,
-        skip_serializing_if = "json::is_false",
-        deserialize_with = "json::true_flag"
-    )]
-    share_top_apps: bool,
-    #[serde(
-        default,
-        skip_serializing_if = "json::is_false",
-        deserialize_with = "json::true_flag"
-    )]
-    global_top_apps: bool,
-}
-
-impl From<SharingFlags> for TopAppSharing {
-    fn from(flags: SharingFlags) -> Self {
-        if flags.global_top_apps {
-            Self::All
-        } else if flags.share_top_apps {
-            Self::Profile
-        } else {
-            Self::None
-        }
-    }
-}
-
-impl From<TopAppSharing> for SharingFlags {
-    fn from(mode: TopAppSharing) -> Self {
-        Self {
-            share_top_apps: mode == TopAppSharing::Profile,
-            global_top_apps: mode == TopAppSharing::All,
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Profile {
@@ -334,8 +287,13 @@ pub struct Profile {
         deserialize_with = "json::lenient"
     )]
     pub pinned_collapsed: Option<bool>,
-    #[serde(flatten)]
-    pub top_apps: TopAppSharing,
+    #[serde(
+        default,
+        skip_serializing_if = "json::is_false",
+        serialize_with = "json::serialize_true",
+        deserialize_with = "json::true_flag"
+    )]
+    pub share_top_apps: bool,
     #[serde(
         default,
         skip_serializing_if = "json::is_false",
@@ -377,7 +335,7 @@ impl Profile {
             seen_theme: Some(None),
             seen_color: Some(ColorChoice::Preset(color)),
             pinned_collapsed: None,
-            top_apps: TopAppSharing::None,
+            share_top_apps: false,
             sync_tabs: false,
             password_manager: None,
             containers,
@@ -405,8 +363,17 @@ impl Profile {
         }
     }
 
-    pub fn share_top_apps(&self) -> bool {
-        self.top_apps == TopAppSharing::Profile
+    pub fn global_top_apps(&self) -> bool {
+        !self.share_top_apps && self.extra.get("globalTopApps") == Some(&Value::Bool(true))
+    }
+
+    pub(crate) fn set_global_top_apps(&mut self, on: bool) {
+        if on {
+            self.share_top_apps = false;
+            self.extra.insert("globalTopApps".into(), Value::Bool(true));
+        } else {
+            self.extra.shift_remove("globalTopApps");
+        }
     }
 
     pub fn engine_profile(&self) -> String {
@@ -500,23 +467,19 @@ mod tests {
     }
 
     #[test]
-    fn top_app_sharing_preserves_session_keys() {
-        for (mode, key) in [
-            (TopAppSharing::None, None),
-            (TopAppSharing::Profile, Some("shareTopApps")),
-            (TopAppSharing::All, Some("globalTopApps")),
-        ] {
-            let mut p = Profile::default_profile();
-            p.top_apps = mode;
-            let saved = serde_json::to_value(&p).unwrap();
-            for flag in ["shareTopApps", "globalTopApps"] {
-                assert_eq!(
-                    saved.get(flag),
-                    (key == Some(flag)).then_some(&Value::Bool(true))
-                );
-            }
-            assert_eq!(serde_json::from_value::<Profile>(saved).unwrap(), p);
-        }
+    fn global_sharing_never_sets_the_legacy_flag() {
+        let mut p = Profile::default_profile();
+        p.share_top_apps = true;
+        p.set_global_top_apps(true);
+        let saved = serde_json::to_value(&p).unwrap();
+        assert!(saved.get("shareTopApps").is_none());
+        assert!(
+            serde_json::from_value::<Profile>(saved)
+                .unwrap()
+                .global_top_apps()
+        );
+        p.set_global_top_apps(false);
+        assert!(!p.global_top_apps());
     }
 
     #[test]

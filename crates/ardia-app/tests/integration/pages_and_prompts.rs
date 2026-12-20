@@ -61,6 +61,27 @@ fn a_page_that_asks_before_closing_stays_or_goes_on_the_answer() {
 }
 
 #[test]
+fn cancelling_a_move_to_a_new_profile_creates_no_empty_spaces() {
+    use ardia_state::profile_circles::Destination;
+    let h = Harness::new("cancel-space-move");
+    h.settings(SettingsPatch::new().set("spacesEnabled", true));
+    let tab = h.open_active("https://draft.example/");
+    let live = h.live(&tab);
+    let before = h.state();
+    let space = before.tabs[&tab].profile_id.clone();
+    h.engine.set_asks_before_leaving(live, true).unwrap();
+    h.act(Action::MoveSpace(space, Destination::New("Work".into())));
+    assert!(h.engine.answer_leave_prompt(live, false));
+    h.pump();
+    assert_eq!(h.state().profiles, before.profiles);
+    assert_eq!(
+        h.state().settings.local_profile_names,
+        before.settings.local_profile_names
+    );
+    assert_eq!(h.live(&tab), live);
+}
+
+#[test]
 fn closing_a_background_tab_with_beforeunload_never_steals_focus_when_no_dialog_opens() {
     let h = Harness::new("pages");
     let window = h.window();

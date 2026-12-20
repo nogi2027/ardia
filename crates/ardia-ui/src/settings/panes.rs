@@ -524,9 +524,7 @@ pub fn description(view: &SettingsWindowView, row: &Row) -> Option<SharedString>
     let dynamic: Option<String> = match row.id {
         "profiles.showProfileDots" if view.state.settings.spaces_enabled => Some("A dot or icon for each Space.".to_owned()),
         "profiles.spacesFollowAppearance" if view.state.settings.spaces_enabled => Some("Applies to every Space.".to_owned()),
-        "profiles.shareTopApps" if view.state.settings.spaces_enabled => Some("Use the same Top Apps in Spaces with the same profile.".to_owned()),
         "profiles.syncThisProfile" if view.state.settings.spaces_enabled => Some("Sync tabs for this Space.".to_owned()),
-        "profiles.clearBrowsingData" if view.state.settings.spaces_enabled => Some("Clears history, cookies and cached files for every Space in this profile.".to_owned()),
         "profiles.passwordManager" => {
             let profile = selected_profile(view).unwrap_or_else(|| default_profile(view));
             return crate::settings::extras::password_manager_description(view, &profile)
@@ -670,15 +668,6 @@ pub fn title_of(view: &SettingsWindowView, row: &Row) -> SharedString {
         "profiles.mouseButtonsSwitchProfiles" if view.state.settings.spaces_enabled => {
             "Switch Spaces with the mouse’s back and forward buttons".into()
         }
-        "profiles.localName" => selected_profile(view)
-            .and_then(|id| ardia_state::profile_circles::data_of(&view.state, &id))
-            .map(|owner| {
-                SharedString::from(format!(
-                    "Profile · {}",
-                    ardia_state::profile_circles::local_name(&view.state, &owner)
-                ))
-            })
-            .unwrap_or_else(|| rows::shown_keys(row.title)),
         "profiles.name" if view.state.settings.spaces_enabled => "Space name".into(),
         "profiles.defaultProfile" if view.state.settings.spaces_enabled => "Default Space".into(),
         "profiles.deleteProfile" if view.state.settings.spaces_enabled => "Delete Space".into(),
@@ -3275,22 +3264,17 @@ pub fn rename_sheet(view: &SettingsWindowView) -> AnyElement {
     use crate::primitives::sheets::{Dialog, dialog_actions, dialog_title};
     use crate::primitives::tokens::SheetSize;
     let p = view.look.p;
+    use super::profile_actions::ProfileEdit;
+    let (title, confirm) = match &view.profile_edit {
+        Some(ProfileEdit::Create | ProfileEdit::Move) => ("New Profile", "Create"),
+        None if view.state.settings.spaces_enabled => ("Rename Space", "Rename"),
+        _ => ("Rename Profile", "Rename"),
+    };
     Dialog::sheet("rename-sheet", SheetSize::S, &p)
         .on_dismiss(view.emit.dismiss(Msg::Command(SharedString::new_static(
             "settings:sheetClose",
         ))))
-        .child(dialog_title(
-            if view.creating_identity.is_some() {
-                "New Profile"
-            } else if view.rename_owner.is_none() && view.state.settings.spaces_enabled {
-                "Rename Space"
-            } else {
-                "Rename Profile"
-            },
-            None,
-            None,
-            &p,
-        ))
+        .child(dialog_title(title, None, None, &p))
         .child(
             crate::primitives::controls::text_field(&view.rename_input, &p, false)
                 .debug_selector(|| "rename-field".into())
@@ -3308,19 +3292,11 @@ pub fn rename_sheet(view: &SettingsWindowView) -> AnyElement {
                 div()
                     .debug_selector(|| "rename-save".into())
                     .child(
-                        PushButton::new(
-                            "rename-save",
-                            if view.creating_identity.is_some() {
-                                "Create"
-                            } else {
-                                "Rename"
-                            },
-                            &p,
-                        )
-                        .kind(ButtonKind::Primary)
-                        .on_click(view.emit.click(Msg::Command(SharedString::new_static(
-                            "settings:renameSave",
-                        )))),
+                        PushButton::new("rename-save", confirm, &p)
+                            .kind(ButtonKind::Primary)
+                            .on_click(view.emit.click(Msg::Command(SharedString::new_static(
+                                "settings:renameSave",
+                            )))),
                     )
                     .into_any_element(),
             ],

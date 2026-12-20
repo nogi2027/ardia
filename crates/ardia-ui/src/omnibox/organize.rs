@@ -48,6 +48,15 @@ fn stacked(c: &Context) -> bool {
     c.split.is_some_and(|s| s.is_stacked(c.tab.id.as_str()))
 }
 
+fn workspace_title(state: &BrowserState, profile: &str, space: &str) -> String {
+    if state.settings.spaces_enabled {
+        space
+    } else {
+        profile
+    }
+    .to_owned()
+}
+
 fn in_profiles(c: &Context) -> bool {
     c.state
         .window(c.window)
@@ -172,14 +181,7 @@ const DEFS: &[Def] = &[
     Def {
         id: "profile:moveTab",
         icon: "person.crop.circle",
-        title: |c| {
-            if c.state.settings.spaces_enabled {
-                "Move Tab to Space…"
-            } else {
-                "Move Tab to Profile…"
-            }
-            .into()
-        },
+        title: |c| workspace_title(c.state, "Move Tab to Profile…", "Move Tab to Space…"),
         keywords: &[
             "move tab",
             "move to profile",
@@ -191,28 +193,14 @@ const DEFS: &[Def] = &[
     Def {
         id: "profile:rename",
         icon: "pencil",
-        title: |c| {
-            if c.state.settings.spaces_enabled {
-                "Rename Space…"
-            } else {
-                "Rename Profile…"
-            }
-            .into()
-        },
+        title: |c| workspace_title(c.state, "Rename Profile…", "Rename Space…"),
         keywords: &["rename profile", "rename space", "profile name"],
         shows: in_profiles,
     },
     Def {
         id: "profile:edit",
         icon: "person.2",
-        title: |c| {
-            if c.state.settings.spaces_enabled {
-                "Edit Spaces…"
-            } else {
-                "Edit Profiles…"
-            }
-            .into()
-        },
+        title: |c| workspace_title(c.state, "Edit Profiles…", "Edit Spaces…"),
         keywords: &[
             "manage profiles",
             "reorder profiles",
@@ -293,12 +281,7 @@ pub fn organize_actions(state: &BrowserState, window: Option<&str>) -> Vec<Comma
         }
         out.push(CommandAction {
             id: MOVE_TAB_TO_NEW_PROFILE.to_owned(),
-            title: if state.settings.spaces_enabled {
-                "Move Tab to New Space"
-            } else {
-                "Move Tab to New Profile"
-            }
-            .into(),
+            title: workspace_title(state, "Move Tab to New Profile", "Move Tab to New Space"),
             keywords: words(&["move tab", "new profile", "new space"]),
             hint: None,
             icon: Some(MOVE_TO_NEW_PROFILE_ICON.to_owned()),

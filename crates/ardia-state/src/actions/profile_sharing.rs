@@ -2,57 +2,33 @@ use super::*;
 use crate::profile_circles::{Destination, data_of, sharing_profiles};
 
 impl Tx<'_> {
-    pub(super) fn update_local_profile_names(&mut self) {
+    pub(super) fn prune_profile_config(&mut self) {
         if !self.s.settings.spaces_enabled {
             return;
         }
-        let mut names = self.s.settings.local_profile_names.clone();
-        let owners: std::collections::BTreeSet<_> = self
+        let owners: HashSet<_> = self
             .s
             .profiles
             .values()
             .map(|p| p.data_id.as_deref().unwrap_or(p.id.as_str()))
             .collect();
-        names.retain(|id, _| owners.contains(id.as_str()));
-        let mut next = 1;
-        for id in self.s.profile_order.iter() {
-            let Some(owner) = crate::profile_circles::data_of(self.s, id) else {
-                continue;
-            };
-            if names.contains_key(&owner) {
-                continue;
+        let settings = Arc::make_mut(&mut self.s.settings);
+        for map in [
+            &mut settings.local_profile_names,
+            &mut settings.local_profile_icons,
+        ] {
+            let old = map.len();
+            map.retain(|id, _| owners.contains(id.as_str()));
+            if map.len() != old {
+                self.out.changes.note(Topics::SETTINGS, false);
             }
-            loop {
-                let name = format!("Unnamed Profile {next}");
-                next += 1;
-                if !names.values().any(|n| n == &name) {
-                    names.insert(owner, name);
-                    break;
-                }
-            }
-        }
-        if self
-            .s
-            .settings
-            .local_profile_icons
-            .keys()
-            .any(|id| !owners.contains(id.as_str()))
-        {
-            Arc::make_mut(&mut self.s.settings)
-                .local_profile_icons
-                .retain(|id, _| owners.contains(id.as_str()));
-            self.out.changes.note(Topics::SETTINGS, false);
-        }
-        if names != self.s.settings.local_profile_names {
-            Arc::make_mut(&mut self.s.settings).local_profile_names = names;
-            self.out.changes.note(Topics::SETTINGS, false);
         }
     }
 
     pub(super) fn prepare_spaces(&mut self) {
         if self.s.settings.spaces_enabled {
             self.join_container_lists();
-            self.update_local_profile_names();
+            self.prune_profile_config();
         }
     }
 
@@ -68,6 +44,7 @@ impl Tx<'_> {
             Destination::Existing(with) => with,
             Destination::New(name) => {
                 let new = self.create_profile("New Space", None, None, None)?;
+                self.out.changes.note(Topics::SETTINGS, false);
                 Arc::make_mut(&mut self.s.settings)
                     .local_profile_names
                     .insert(new.to_string(), name);
@@ -92,16 +69,9 @@ impl Tx<'_> {
         id: &ProfileId,
         with: &ProfileId,
     ) -> Result<(), ActionError> {
-        let source = self
-            .s
-            .profiles
-            .get(with)
-            .ok_or_else(|| ActionError::NoProfile(with.to_string()))?;
-        let data_id = source
-            .data_id
-            .clone()
-            .unwrap_or_else(|| source.id.as_str().to_owned());
-        if id == with || crate::profile_circles::data_of(self.s, id).as_ref() == Some(&data_id) {
+        let data_id =
+            data_of(self.s, with).ok_or_else(|| ActionError::NoProfile(with.to_string()))?;
+        if data_of(self.s, id).as_ref() == Some(&data_id) {
             return Ok(());
         }
         let profiles = Arc::make_mut(&mut self.s.profiles);
@@ -113,7 +83,7 @@ impl Tx<'_> {
         if self.s.settings.spaces_enabled {
             self.adopt_containers(id, with);
         }
-        self.update_local_profile_names();
+        self.prune_profile_config();
         self.out.changes.note(Topics::PROFILES, false);
         push_unique(&mut self.out.changes.profiles, id);
         Ok(())

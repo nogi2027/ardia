@@ -377,12 +377,8 @@ fn containers_follow_the_identity_and_a_move_leaves_the_source_intact() {
     let home = w.default_profile();
     let side = create_work_profile(&mut w);
     let other = create_work_profile(&mut w);
-    w.act(Action::UpdateSettings {
-        patch: ardia_state::settings::SettingsPatch::new()
-            .set("spacesEnabled", true)
-            .set("containersEnabled", true),
-        from_sync: false,
-    });
+    w.set_setting("spacesEnabled", true);
+    w.set_setting("containersEnabled", true);
     w.act(Action::ShareProfileData {
         profile: side.clone(),
         with: home.clone(),
@@ -430,10 +426,7 @@ fn enabling_spaces_keeps_both_work_partitions_even_without_tabs() {
         profile: side.clone(),
         with: home.clone(),
     });
-    w.act(Action::UpdateSettings {
-        patch: ardia_state::settings::SettingsPatch::new().set("spacesEnabled", true),
-        from_sync: false,
-    });
+    w.set_setting("spacesEnabled", true);
     for id in [&home, &side] {
         assert!(
             partitions

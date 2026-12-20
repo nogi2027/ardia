@@ -1627,37 +1627,26 @@ pub fn profile_menu(state: &BrowserState, window: &BrowserWindow) -> Vec<MenuEnt
     if out.is_empty() {
         return out;
     }
+    let spaces = state.settings.spaces_enabled;
+    let (new, edit) = if spaces {
+        ("New Space…", "Manage Spaces…")
+    } else {
+        ("New Profile…", "Manage Profiles…")
+    };
     out.push(MenuEntry::Separator);
     out.push(
-        MenuItem::new(
-            "new",
-            if state.settings.spaces_enabled {
-                "New Space…"
-            } else {
-                "New Profile…"
-            },
-        )
-        .icon(Icon::Plus)
-        .msg(Msg::command("newProfile"))
-        .entry(),
+        MenuItem::new("new", new)
+            .icon(Icon::Plus)
+            .msg(Msg::command("newProfile"))
+            .entry(),
     );
     out.push(
-        MenuItem::new(
-            "edit",
-            if state.settings.spaces_enabled {
-                "Manage Spaces…"
-            } else {
-                "Manage Profiles…"
-            },
-        )
-        .icon(Icon::Gear)
-        .msg(Msg::SettingsTo(
-            crate::settings::SettingsDestination::workspace(
-                window.profile_id.clone(),
-                state.settings.spaces_enabled,
-            ),
-        ))
-        .entry(),
+        MenuItem::new("edit", edit)
+            .icon(Icon::Gear)
+            .msg(Msg::SettingsTo(
+                crate::settings::SettingsDestination::workspace(window.profile_id.clone(), spaces),
+            ))
+            .entry(),
     );
     out
 }

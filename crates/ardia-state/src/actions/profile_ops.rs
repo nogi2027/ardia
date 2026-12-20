@@ -36,7 +36,6 @@ impl Tx<'_> {
         Arc::make_mut(&mut self.s.profile_order).push(id.clone());
         self.out.changes.note(Topics::PROFILES, false);
         push_unique(&mut self.out.changes.profiles, &id);
-        self.update_local_profile_names();
         self.out.profile = Some(id.clone());
         Ok(id)
     }
@@ -96,14 +95,15 @@ impl Tx<'_> {
         if let Some(collapsed) = patch.pinned_collapsed {
             profile.pinned_collapsed = Some(collapsed);
         }
-        use crate::profiles::TopAppSharing;
-        profile.top_apps = match (patch.share_top_apps, patch.global_top_apps) {
-            (_, Some(true)) => TopAppSharing::All,
-            (Some(true), _) => TopAppSharing::Profile,
-            (Some(false), _) if profile.top_apps == TopAppSharing::Profile => TopAppSharing::None,
-            (_, Some(false)) if profile.top_apps == TopAppSharing::All => TopAppSharing::None,
-            _ => profile.top_apps,
-        };
+        if let Some(on) = patch.share_top_apps {
+            profile.share_top_apps = on;
+            if on {
+                profile.set_global_top_apps(false);
+            }
+        }
+        if let Some(on) = patch.global_top_apps {
+            profile.set_global_top_apps(on);
+        }
         if let Some(sync_tabs) = patch.sync_tabs {
             profile.sync_tabs = sync_tabs;
         }
@@ -208,7 +208,7 @@ impl Tx<'_> {
         self.note_data_to_delete(id);
         Arc::make_mut(&mut self.s.profiles).shift_remove(id);
         self.s.profile_order = Arc::new(order);
-        self.update_local_profile_names();
+        self.prune_profile_config();
         let stale: Vec<WindowId> = self
             .s
             .windows

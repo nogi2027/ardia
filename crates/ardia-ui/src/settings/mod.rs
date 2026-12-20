@@ -224,8 +224,7 @@ pub struct SettingsWindowView {
     blocker_outage_noted: bool,
     last_blocker: Option<crate::site::model::ContentBlockerView>,
     pub(crate) rename_input: Entity<TextInput>,
-    pub(crate) creating_identity: Option<bool>,
-    pub(crate) rename_owner: Option<String>,
+    profile_edit: Option<profile_actions::ProfileEdit>,
     pub(crate) rename_sheet: Option<ardia_state::ProfileId>,
     pub(crate) container_name: Entity<TextInput>,
     pub(crate) container_sheet: Option<containers::ContainerSheet>,
@@ -453,8 +452,7 @@ impl SettingsWindowView {
             blocker_outage_noted: false,
             last_blocker,
             rename_input,
-            creating_identity: None,
-            rename_owner: None,
+            profile_edit: None,
             rename_sheet: None,
             container_name,
             container_sheet: None,
@@ -861,8 +859,9 @@ impl SettingsWindowView {
             return;
         };
         let destination = subpages::Preferences::for_row(row).map(subpages::Detail::Preferences);
-        if self.pane != row.pane_for(&self.state.settings) || self.sub.detail != destination {
-            self.go_to(row.pane_for(&self.state.settings), cx);
+        let pane = row.pane_for(&self.state.settings);
+        if self.pane != pane || self.sub.detail != destination {
+            self.go_to(pane, cx);
             if destination.is_some() {
                 self.visit_detail(destination, cx);
             }
@@ -875,12 +874,7 @@ impl SettingsWindowView {
         };
         self.flash = Some(row.id);
         self.flash_at = Some(flash_at);
-        if let Some(index) = panes::block_index(
-            &self.state.settings,
-            &self.system,
-            row.pane_for(&self.state.settings),
-            row.id,
-        ) {
+        if let Some(index) = panes::block_index(&self.state.settings, &self.system, pane, row.id) {
             let room = reveal_highlight::reveal_outset();
             self.scroll.scroll_to_item_with_insets(
                 index,
@@ -1231,8 +1225,7 @@ impl SettingsWindowView {
     }
 
     fn close_sheets(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.creating_identity = None;
-        self.rename_owner = None;
+        self.profile_edit = None;
         self.rename_sheet = None;
         self.site_sheet = SiteSheet::Closed;
         self.container_sheet = None;
@@ -1255,6 +1248,22 @@ impl SettingsWindowView {
         }
     }
 
+    fn open_rename(
+        &mut self,
+        profile: ardia_state::ProfileId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let name = self.rename_text(&profile);
+        self.rename_sheet = Some(profile);
+        self.rename_input
+            .update(cx, |input, cx| input.set_text(name, true, cx));
+        cx.defer_in(window, |view, window, cx| {
+            crate::primitives::text_input::focus_input(&view.rename_input, window, cx);
+        });
+        cx.notify();
+    }
+
     fn profile_menu(
         &mut self,
         profile: ardia_state::ProfileId,
@@ -1268,7 +1277,7 @@ impl SettingsWindowView {
         let color = Some(found.color.preset());
         let shares_top_apps =
             (!ardia_state::profile_circles::sharing_profiles(&self.state, &profile).is_empty())
-                .then_some(found.share_top_apps());
+                .then_some(found.share_top_apps);
         let colors = ardia_theme::ProfileColor::ALL
             .into_iter()
             .map(|c| {
@@ -1302,15 +1311,7 @@ impl SettingsWindowView {
             );
             items.push(NativeMenuItem::separator());
         }
-        let (details, default, delete) = if spaces {
-            ("Show Space Details", "Make Default Space", "Delete Space…")
-        } else {
-            (
-                "Show Profile Details",
-                "Make Default Profile",
-                "Delete Profile…",
-            )
-        };
+        let (details, default, delete) = profile_actions::menu_titles(spaces);
         items.extend([
             NativeMenuItem::new("details", details, "info.circle"),
             NativeMenuItem::new("default", default, "star").enabled(!is_default),
@@ -1376,7 +1377,7 @@ impl SettingsWindowView {
                 let on = self
                     .state
                     .profile(profile.as_str())
-                    .is_some_and(|found| found.share_top_apps());
+                    .is_some_and(|found| found.share_top_apps);
                 self.host.dispatch(Action::UpdateProfile {
                     profile,
                     patch: ardia_state::ProfilePatch {
@@ -2478,8 +2479,7 @@ impl SettingsWindowView {
                                     .child({
                                         let offset = place.len().saturating_sub(section.len());
                                         let marks: Vec<_> = if place.ends_with(section)
-                                            && place.len()
-                                                > row.pane_for(&self.state.settings).label().len()
+                                            && place.len() > pane.label().len()
                                         {
                                             rows::match_ranges(section, &self.query)
                                                 .into_iter()

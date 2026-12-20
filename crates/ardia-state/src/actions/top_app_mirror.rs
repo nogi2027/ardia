@@ -23,7 +23,7 @@ pub(crate) fn top_app_circles(s: &BrowserState) -> Vec<Vec<ProfileId>> {
         let Some(p) = s.profiles.get(id) else {
             continue;
         };
-        let global = s.settings.spaces_enabled && p.top_apps == crate::profiles::TopAppSharing::All;
+        let global = s.settings.spaces_enabled && p.global_top_apps();
         let data = (!global).then(|| p.data_id.clone().unwrap_or_else(|| p.id.to_string()));
         let at = match groups.iter().position(|(d, _)| *d == data) {
             Some(at) => at,
@@ -32,7 +32,7 @@ pub(crate) fn top_app_circles(s: &BrowserState) -> Vec<Vec<ProfileId>> {
                 groups.len() - 1
             }
         };
-        if global || p.share_top_apps() {
+        if global || p.share_top_apps {
             groups[at].1.push(p.id.clone());
         }
     }

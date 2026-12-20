@@ -8,7 +8,7 @@ pub(super) fn skip_mirrors(
     splits: &HashSet<String>,
 ) {
     if !state.settings.spaces_enabled
-        || state.profiles[profile].top_apps == crate::profiles::TopAppSharing::None
+        || (!state.profiles[profile].share_top_apps && !state.profiles[profile].global_top_apps())
     {
         return;
     }
@@ -28,8 +28,7 @@ pub(super) fn skip_mirrors(
             return true;
         }
         let saved = &parked_tab.snapshot;
-        if parked_tab.group_id.is_none()
-            && saved.pin != Some(TabPin::Row)
+        if top_app_mirror::is_parked_tile(parked_tab)
             && !splits.contains(&parked_tab.id)
             && let Some(index) = unmatched.iter().position(|tab| {
                 let home = saved

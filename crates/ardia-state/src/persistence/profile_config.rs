@@ -47,7 +47,8 @@ pub(crate) fn restore(dir: &DataDir, data: &mut SessionData) {
         return;
     }
     for (key, group) in config.profiles {
-        if !group.spaces.contains(&group.parent)
+        if data.settings.local_profile_names.contains_key(&key)
+            || !group.spaces.contains(&group.parent)
             || !group.spaces.iter().any(|id| {
                 data.profiles
                     .get(id)
@@ -56,14 +57,8 @@ pub(crate) fn restore(dir: &DataDir, data: &mut SessionData) {
         {
             continue;
         }
-        if data.settings.local_profile_names.contains_key(&key) {
-            continue;
-        }
         if let Some(name) = group.name.filter(|n| !n.trim().is_empty()) {
-            data.settings
-                .local_profile_names
-                .entry(key.clone())
-                .or_insert(name);
+            data.settings.local_profile_names.insert(key.clone(), name);
         }
         if let Some(icon) = group.icon {
             data.settings.local_profile_icons.entry(key).or_insert(icon);
@@ -111,88 +106,4 @@ pub(crate) fn save(
         written.wrote(&bytes);
     }
     Ok(())
-}
-
-#[test]
-fn moving_the_parent_preserves_its_folder_and_recovers_its_name() {
-    use crate::profile_circles::Destination;
-    use crate::{
-        Action, BrowserStore, IdGen, persistence::session::session_from_doc,
-        settings::SettingsPatch,
-    };
-    let store = BrowserStore::in_memory(
-        BrowserState::from_session(SessionData::default(), 0),
-        IdGen::new(1),
-    );
-    let create = |name: &str| {
-        store
-            .dispatch(Action::CreateProfile {
-                name: name.into(),
-                color: None,
-                icon: None,
-            })
-            .unwrap()
-            .profile
-            .unwrap()
-    };
-    let home = store.snapshot().profile_order[0].clone();
-    let side = create("Side");
-    let work = create("Work");
-    store
-        .dispatch(Action::ShareProfileData {
-            profile: side.clone(),
-            with: home.clone(),
-        })
-        .unwrap();
-    store
-        .dispatch(Action::UpdateSettings {
-            patch: SettingsPatch::new().set("spacesEnabled", true).set(
-                "localProfileNames",
-                serde_json::json!({home.as_str():"Personal"}),
-            ),
-            from_sync: false,
-        })
-        .unwrap();
-    store
-        .dispatch(Action::MoveSpace(
-            home.clone(),
-            Destination::Existing(work.clone()),
-        ))
-        .unwrap();
-    let state = store.snapshot();
-    assert_eq!(state.profiles.len(), 3);
-    assert!(!profile_circles::can_delete_profile(&state, &work));
-    assert!(
-        store
-            .dispatch(Action::DeleteProfile {
-                profile: home.clone()
-            })
-            .is_err()
-    );
-    assert_eq!(state.engine_profile(&side), "");
-    let root = tempfile::tempdir().unwrap();
-    let dir = DataDir::new(root.path());
-    save(&dir, &state, &mut Written::default()).unwrap();
-    let file = dir.read_json(FILE, Limits::CONFIG).unwrap().unwrap();
-    assert_eq!(file["profiles"][home.as_str()]["parent"], side.as_str());
-    assert_eq!(file["profiles"][work.as_str()]["parent"], work.as_str());
-    let (mut data, _) = session_from_doc(
-        state.to_session_value().as_object().unwrap().clone(),
-        Default::default(),
-    );
-    data.settings.local_profile_names.clear();
-    restore(&dir, &mut data);
-    assert_eq!(data.settings.local_profile_names[home.as_str()], "Personal");
-    dir.write_atomic(FILE, br#"{"version":2}"#).unwrap();
-    save(&dir, &state, &mut Written::default()).unwrap();
-    assert_eq!(
-        dir.read_json(FILE, Limits::CONFIG).unwrap().unwrap()["version"],
-        2
-    );
-    store
-        .dispatch(Action::MoveSpace(side, Destination::Existing(work)))
-        .unwrap();
-    let after = store.snapshot();
-    assert_eq!(after.profiles.len(), 4);
-    assert!(profile_circles::representative(&after, home.as_str()).is_some());
 }

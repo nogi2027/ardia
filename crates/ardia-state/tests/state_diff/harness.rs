@@ -457,7 +457,7 @@ impl Replay {
             .map(|p| {
                 json!({
                     "id": l.label_or_unknown('p', p.as_str()),
-                    "shareTopApps": s.profiles.get(p).is_some_and(|p| p.share_top_apps()),
+                    "shareTopApps": s.profiles.get(p).is_some_and(|p| p.share_top_apps),
                 })
             })
             .collect();

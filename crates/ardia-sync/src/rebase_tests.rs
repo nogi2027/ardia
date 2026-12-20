@@ -730,29 +730,32 @@ fn stale_share_cleanup_only_targets_the_confirmed_version() {
     assert!(!super::links::removed_record_keys(&doc, &scopes, &state).contains(&share));
 }
 
+fn update_settings(m: &Mac, patch: SettingsPatch) {
+    m.store
+        .dispatch(Action::UpdateSettings {
+            patch,
+            from_sync: false,
+        })
+        .unwrap();
+}
+
 #[test]
 fn imported_spaces_rebind_after_pairing_and_keep_the_original_data_scope() {
     use ardia_state::profile_circles::{Destination, data_of, local_name};
     let (folder, a, b) = (tmp(), mac("spaces-a"), mac("spaces-b"));
-    let enable = |m: &Mac| {
+    let move_to = |m: &Mac, id: &ProfileId, target: &ProfileId| {
         m.store
-            .dispatch(Action::UpdateSettings {
-                patch: SettingsPatch::new().set("spacesEnabled", true),
-                from_sync: false,
-            })
-            .unwrap()
+            .dispatch(Action::MoveSpace(
+                id.clone(),
+                Destination::Existing(target.clone()),
+            ))
+            .unwrap();
     };
-    enable(&a);
-    enable(&b);
+    update_settings(&a, SettingsPatch::new().set("spacesEnabled", true));
+    update_settings(&b, SettingsPatch::new().set("spacesEnabled", true));
     let (owner, side, ws, ss) = shared_import(&a, folder.path());
-    let mut names = a.store.snapshot().settings.local_profile_names.clone();
-    names.insert(owner.to_string(), "Personal".into());
-    a.store
-        .dispatch(Action::UpdateSettings {
-            patch: SettingsPatch::new().set("localProfileNames", names),
-            from_sync: false,
-        })
-        .unwrap();
+    let names = serde_json::json!({owner.as_str(): "Personal"});
+    update_settings(&a, SettingsPatch::new().set("localProfileNames", names));
     a.cycles(3);
     join(&b, folder.path().to_str().unwrap(), &a.words());
     let imported = b.engine.add_remote_profile(&ss).unwrap();
@@ -761,25 +764,87 @@ fn imported_spaces_rebind_after_pairing_and_keep_the_original_data_scope() {
     let state = b.store.snapshot();
     assert_eq!(data_of(&state, &imported), Some(original.to_string()));
     assert_eq!(local_name(&state, original.as_str()), "Personal");
-    a.store
-        .dispatch(Action::MoveSpace(
-            owner.clone(),
-            Destination::Existing(default_profile()),
-        ))
-        .unwrap();
+    move_to(&a, &owner, &default_profile());
     a.cycles(3);
     b.cycles(3);
     let moved = b.store.snapshot();
     assert_eq!(moved.engine_profile(&original), "");
     assert_eq!(moved.engine_profile(&imported), original.to_string());
     assert_eq!(local_name(&moved, original.as_str()), "Personal");
-    assert_eq!(sync_id(&a, &owner), Some(ws.clone()));
-    assert_eq!(sync_id(&a, &side), Some(ss));
-    assert_eq!(
-        b.engine
-            .context(&b.engine.inner.lock(), "spaces-b", None)
-            .data_profile(&original),
-        Some(imported)
+    assert_eq!(sync_id(&b, &original), Some(ws.clone()));
+    let cx = b.engine.context(&b.engine.inner.lock(), "spaces-b", None);
+    assert_eq!(cx.data_profile(&original).as_ref(), Some(&imported));
+    assert!(!cx.app_records.contains_key(&format!("share:{ws}")));
+    let legacy = mac("spaces-disabled");
+    join(&legacy, folder.path().to_str().unwrap(), &a.words());
+    let child = legacy.engine.add_remote_profile(&ss).unwrap();
+    legacy.cycles(2);
+    let linked = &links_to(&legacy, &ws)[0];
+    assert_eq!(legacy.store.snapshot().engine_profile(&child), *linked);
+    assert!(
+        legacy
+            .store
+            .snapshot()
+            .settings
+            .local_profile_names
+            .is_empty()
     );
-    assert_eq!(sync_id(&b, &original), Some(ws));
+    move_to(&a, &side, &default_profile());
+    a.cycles(3);
+    b.cycles(3);
+    assert_eq!(
+        b.store.snapshot().engine_profile(&imported),
+        original.to_string()
+    );
+    let replacement =
+        ardia_state::profile_circles::representative(&a.store.snapshot(), owner.as_str()).unwrap();
+    let replacement = b
+        .engine
+        .add_remote_profile(&sync_id(&a, &replacement).unwrap())
+        .unwrap();
+    b.cycles(3);
+    assert_eq!(
+        b.store.snapshot().engine_profile(&replacement),
+        original.to_string()
+    );
+    assert_eq!(b.store.snapshot().engine_profile(&imported), "");
+    move_to(&b, &original, &replacement);
+    b.cycles(3);
+    a.cycles(3);
+    assert_eq!(a.store.snapshot().engine_profile(&side), "");
+    assert_eq!(a.store.snapshot().engine_profile(&owner), owner.to_string());
+    let default_sync = sync_id(&a, &default_profile()).unwrap();
+    let app = &a.engine.inner.lock().scopes[APP_SCOPE];
+    assert_eq!(app.records[&format!("share:{ss}")].v["o"], default_sync);
+}
+
+#[test]
+fn profile_config_ignores_future_versions_and_keeps_legacy_sharing() {
+    use super::adapters::{
+        app_adapters,
+        tests_support::{MemoryTransport, run_cycle},
+    };
+    let (folder, m) = (tmp(), mac("legacy"));
+    let (owner, side, ws, ss) = shared_import(&m, folder.path());
+    m.cycles(2);
+    let mut scope = m.engine.inner.lock().scopes[APP_SCOPE].clone();
+    assert!(!scope.records.keys().any(|key| key.starts_with("pcfg:")));
+    assert_eq!(scope.records[&format!("share:{ss}")].v["o"], ws);
+    update_settings(&m, SettingsPatch::new().set("spacesEnabled", true));
+    let cx = m.engine.context(&m.engine.inner.lock(), "legacy", None);
+    let transport = MemoryTransport::default();
+    let key = format!("pcfg:{ss}");
+    let future = serde_json::json!({"version":2,"owner":sync_id(&m,&default_profile()).unwrap()});
+    transport.inject("app", "ZZZZ", vec![(&key, future.clone())]);
+    for _ in 0..2 {
+        run_cycle(
+            &transport,
+            "app",
+            &mut scope,
+            "AAAA",
+            app_adapters(&cx, false),
+        );
+    }
+    assert_eq!(scope.records[&key].v, future);
+    assert_eq!(m.store.snapshot().engine_profile(&side), owner.to_string());
 }
