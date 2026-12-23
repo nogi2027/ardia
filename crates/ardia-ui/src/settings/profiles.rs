@@ -396,7 +396,9 @@ pub fn sync_tab_rows(view: &SettingsWindowView) -> Vec<AnyElement> {
         None,
         SharedString::new_static(crate::i18n::t("Sync All Open Tabs")),
         Some(
-            if tabs_type && view.state.settings.spaces_enabled {crate::i18n::t("Sync all tabs in this Space across your devices.")} else if tabs_type {
+            if tabs_type && view.state.settings.spaces_enabled {
+                crate::i18n::t("Sync all tabs in this Space across your devices.")
+            } else if tabs_type {
                 crate::i18n::t(
                     "Every open tab in this profile, not just pinned ones, is the same on all your devices.",
                 )
@@ -411,16 +413,8 @@ pub fn sync_tab_rows(view: &SettingsWindowView) -> Vec<AnyElement> {
 
 pub fn share_top_apps_rows(view: &SettingsWindowView) -> Vec<AnyElement> {
     let p = view.look.p;
-    let spaces = view.state.settings.spaces_enabled;
-    let ids = if spaces {
-        selected_profile(view)
-            .into_iter()
-            .filter(|id| !profile_circles::sharing_profiles(&view.state, id).is_empty())
-            .collect()
-    } else {
-        profile_circles::data_sharing_profile_ids(&view.state)
-    };
-    ids.into_iter()
+    profile_circles::data_sharing_profile_ids(&view.state)
+        .into_iter()
         .filter_map(|id| {
             let found = view.state.profile(id.as_str())?;
             let on = found.share_top_apps;
@@ -446,7 +440,7 @@ pub fn share_top_apps_rows(view: &SettingsWindowView) -> Vec<AnyElement> {
                 format!("share-top-apps:{id}"),
                 Some(profile_badge(&*view.host, found, 20.)),
                 SharedString::from(found.name.clone()),
-                (!spaces).then(|| profile_circles::top_apps_description(&view.state, &id)),
+                Some(profile_circles::top_apps_description(&view.state, &id)),
                 Some(toggle),
             ))
         })

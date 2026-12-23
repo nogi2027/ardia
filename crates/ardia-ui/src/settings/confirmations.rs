@@ -54,7 +54,8 @@ impl SettingsWindowView {
             let mut question = delete_profile_question_on(platform, &name, deleted);
             if spaces {
                 question.confirm = "Delete Space".to_owned();
-                question.message = "This removes the Space and its tabs. Shared browsing data stays.".to_owned();
+                question.message =
+                    "This removes the Space and its tabs. Shared browsing data stays.".to_owned();
             }
             let asked = cx.update(|window, cx| host.confirm_attached(window, cx, question));
             let Ok(answer) = asked else { return };

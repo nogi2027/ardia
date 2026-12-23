@@ -1,15 +1,11 @@
 use super::*;
 
 impl Pane {
-    pub fn label(self) -> &'static str {
-        crate::i18n::t(self.title())
-    }
-
     pub fn index(self) -> usize {
-        if self == Self::Spaces {
-            return Self::ALL.len();
-        }
-        Pane::ALL.iter().position(|p| *p == self).unwrap_or(0)
+        Self::ALL
+            .iter()
+            .position(|p| *p == self)
+            .unwrap_or(Self::ALL.len())
     }
 
     pub fn workspace(spaces: bool) -> Self {
@@ -85,5 +81,5 @@ pub(super) const CONTAINERS_ENABLED: Row = row(
 .keys("containers cookies accounts");
 
 pub(super) const SPACES_ENABLED: Row = row("advanced.spacesEnabled", Advanced, "Browsing", "Enable Spaces", Toggle("spacesEnabled"))
-        .explains("Organise tabs into Spaces that can share a profile. Turning this off keeps all tabs and logins.")
+        .explains("Organize tabs into Spaces that can share a profile. Turning this off keeps all tabs and logins.")
         .keys("workspaces arc profiles spaces");

@@ -661,25 +661,19 @@ pub fn description(view: &SettingsWindowView, row: &Row) -> Option<SharedString>
 }
 
 pub fn title_of(view: &SettingsWindowView, row: &Row) -> SharedString {
-    match row.id {
-        "profiles.spacesFollowAppearance" if view.state.settings.spaces_enabled => {
-            "Space colours follow the theme".into()
+    rows::shown_keys(match (row.id, view.state.settings.spaces_enabled) {
+        ("profiles.spacesFollowAppearance", true) => "Space colors follow the theme",
+        ("profiles.mouseButtonsSwitchProfiles", true) => {
+            "Switch Spaces with the mouse’s back and forward buttons"
         }
-        "profiles.mouseButtonsSwitchProfiles" if view.state.settings.spaces_enabled => {
-            "Switch Spaces with the mouse’s back and forward buttons".into()
-        }
-        "profiles.name" if view.state.settings.spaces_enabled => "Space name".into(),
-        "profiles.defaultProfile" if view.state.settings.spaces_enabled => "Default Space".into(),
-        "profiles.deleteProfile" if view.state.settings.spaces_enabled => "Delete Space".into(),
-        "profiles.syncThisProfile" if view.state.settings.spaces_enabled => {
-            "Sync this Space".into()
-        }
-        "profiles.showProfileDots" if view.state.settings.spaces_enabled => {
-            "Show the Space switcher in the sidebar".into()
-        }
-        "general.version" => crate::settings::updates::version_title(view),
-        _ => rows::shown_keys(row.title),
-    }
+        ("profiles.name", true) => "Space name",
+        ("profiles.defaultProfile", true) => "Default Space",
+        ("profiles.deleteProfile", true) => "Delete Space",
+        ("profiles.syncThisProfile", true) => "Sync this Space",
+        ("profiles.showProfileDots", true) => "Show the Space switcher in the sidebar",
+        ("general.version", _) => return crate::settings::updates::version_title(view),
+        _ => row.title,
+    })
 }
 
 fn version_details(view: &SettingsWindowView) -> AnyElement {

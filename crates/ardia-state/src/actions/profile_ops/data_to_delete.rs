@@ -10,7 +10,17 @@ impl BrowserState {
         Some(ProfileDataToDelete {
             profile: id.clone(),
             name: profile.name.clone(),
-            containers: profile.containers.iter().map(|c| c.id.clone()).collect(),
+            containers: profile
+                .containers
+                .iter()
+                .filter(|c| {
+                    !others.clone().any(|other| {
+                        self.engine_profile(other) == data
+                            && self.profiles[other].container(&c.id).is_some()
+                    })
+                })
+                .map(|c| c.id.clone())
+                .collect(),
             whole_folder: !others.any(|other| self.engine_profile(other) == data),
             data,
             chromium_done: false,

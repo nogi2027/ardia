@@ -84,6 +84,10 @@ impl Pane {
         }
     }
 
+    pub fn label(self) -> &'static str {
+        crate::i18n::t(self.title())
+    }
+
     pub const fn symbol(self) -> &'static str {
         match self {
             Pane::General => "gearshape.fill",
