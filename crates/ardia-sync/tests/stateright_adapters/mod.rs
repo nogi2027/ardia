@@ -415,6 +415,7 @@ impl Peer {
             app_records: Arc::new(self.app.records.clone()),
             memory,
             details: Default::default(),
+            configured: Default::default(),
             removed_profile_keys: Default::default(),
             removed_device_keys: Default::default(),
             keys: None,

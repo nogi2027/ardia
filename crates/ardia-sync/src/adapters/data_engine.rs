@@ -257,6 +257,7 @@ pub mod fake {
             device_id: device.to_owned(),
             device_name: "Mac".into(),
             app_records: Arc::new(IndexMap::new()),
+            configured: Default::default(),
             memory: Arc::new(Mutex::new(AdapterMemory::default())),
             details: DeviceDetails::default(),
             removed_profile_keys: Arc::new(Default::default()),

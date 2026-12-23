@@ -151,6 +151,7 @@ struct Shared {
 }
 
 pub struct BrowserStore {
+    profile_dir: Option<DataDir>,
     shared: Arc<Shared>,
     persister: Option<JoinHandle<()>>,
     clock: Box<dyn Fn() -> Millis + Send + Sync>,
@@ -285,6 +286,7 @@ impl BrowserStore {
         clock: impl Fn() -> Millis + Send + Sync + 'static,
     ) -> Self {
         BrowserStore {
+            profile_dir: None,
             shared: Self::with_shared(state, ids, false, None),
             persister: None,
             clock: Box::new(clock),
@@ -300,7 +302,9 @@ impl BrowserStore {
             true,
             Some(Arc::clone(files.dir().fence())),
         );
-        let pin_guard = PinGuard::new(Arc::clone(&shared.published.latest().state));
+        let initial = Arc::clone(&shared.published.latest().state);
+        save::seed_profiles(&shared, &files, &initial);
+        let pin_guard = PinGuard::new(initial);
         let worker = Arc::clone(&shared);
         let persister = std::thread::Builder::new()
             .name("ardia-state-save".into())
@@ -309,6 +313,7 @@ impl BrowserStore {
             }))?;
         Ok((
             BrowserStore {
+                profile_dir: Some(dir),
                 shared,
                 persister: Some(persister),
                 clock: Box::new(now_ms),
@@ -446,7 +451,14 @@ impl BrowserStore {
             if !commits(&state) {
                 return Ok(None);
             }
-            let (next, outcome) = reduce(&state, &self.shared.ids)?;
+            let (mut next, mut outcome) = reduce(&state, &self.shared.ids)?;
+            if !state.settings.spaces_enabled
+                && next.settings.spaces_enabled
+                && let Some(dir) = &self.profile_dir
+            {
+                crate::persistence::profile_config::enable(dir, &mut next);
+                outcome.changes.topics = outcome.changes.topics | Topics::PROFILES;
+            }
             if outcome.changes.is_empty() {
                 return Ok(Some(outcome));
             }

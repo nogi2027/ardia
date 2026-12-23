@@ -262,8 +262,19 @@ mod tests {
             state.to_session_value().as_object().unwrap().clone(),
             Default::default(),
         );
-        data.settings.local_profile_names.clear();
+        data.settings
+            .local_profile_names
+            .insert(owner.to_string(), "Stale".into());
+        data.profiles.get_mut(&owner).unwrap().data_id = None;
+        data.settings.spaces_enabled = false;
         profile_config::restore(&dir, &mut data);
+        assert_eq!(data.profiles[&owner].data_id, None);
+        data.settings.spaces_enabled = true;
+        profile_config::restore(&dir, &mut data);
+        assert_eq!(
+            data.profiles[&owner].data_id.as_deref(),
+            Some(work.as_str())
+        );
         assert_eq!(
             data.settings.local_profile_names[owner.as_str()],
             "Personal"
@@ -276,6 +287,85 @@ mod tests {
         let after = store.snapshot();
         assert_eq!(after.profiles.len(), 4);
         assert!(representative(&after, owner.as_str()).is_some());
+    }
+
+    #[test]
+    fn an_enabled_legacy_session_seeds_profiles_without_an_edit() {
+        let (mut state, _, _, _) = three_profiles();
+        std::sync::Arc::make_mut(&mut state.settings).spaces_enabled = true;
+        let root = tempfile::tempdir().unwrap();
+        let dir = crate::DataDir::new(root.path());
+        dir.write_atomic("session.json", state.session_json().as_bytes())
+            .unwrap();
+        let (store, _) = BrowserStore::open(dir.clone(), Default::default()).unwrap();
+        assert!(store.flush(std::time::Duration::from_secs(5)));
+        assert!(dir.exists("profiles.json"));
+    }
+
+    #[test]
+    fn spaces_seed_the_profile_file_and_leave_it_alone_while_disabled() {
+        use crate::{DataDir, settings::SettingsPatch};
+        let (state, work, side, home) = three_profiles();
+        let root = tempfile::tempdir().unwrap();
+        let dir = DataDir::new(root.path());
+        dir.write_atomic("session.json", state.session_json().as_bytes())
+            .unwrap();
+        let (store, _) = BrowserStore::open(dir, Default::default()).unwrap();
+        let toggle = |enabled: bool| {
+            store
+                .dispatch(Action::UpdateSettings {
+                    patch: SettingsPatch::new().set("spacesEnabled", enabled),
+                    from_sync: false,
+                })
+                .unwrap();
+            assert!(store.flush(std::time::Duration::from_secs(5)));
+        };
+        let file = root.path().join("profiles.json");
+        assert!(!file.exists());
+        toggle(true);
+        let read = || std::fs::read(&file).unwrap();
+        let original = read();
+        let value: serde_json::Value = serde_json::from_slice(&original).unwrap();
+        assert_eq!(
+            value["profiles"][work.as_str()]["spaces"],
+            serde_json::json!(["work", "side"])
+        );
+        toggle(false);
+        store
+            .dispatch(Action::UpdateSettings {
+                patch: SettingsPatch::new()
+                    .set("localProfileNames", serde_json::json!({"work":"Stale"})),
+                from_sync: false,
+            })
+            .unwrap();
+        assert!(store.flush(std::time::Duration::from_secs(5)));
+        assert_eq!(read(), original);
+        toggle(true);
+        assert!(
+            !store
+                .snapshot()
+                .settings
+                .local_profile_names
+                .contains_key("work")
+        );
+        store
+            .dispatch(Action::MoveSpace(
+                side.clone(),
+                Destination::Existing(home.clone()),
+            ))
+            .unwrap();
+        assert!(store.flush(std::time::Duration::from_secs(5)));
+        let value: serde_json::Value = serde_json::from_slice(&read()).unwrap();
+        assert!(
+            value["profiles"][home.as_str()]["spaces"]
+                .as_array()
+                .unwrap()
+                .contains(&serde_json::json!(side))
+        );
+        let mirror: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(root.path().join("session.json")).unwrap())
+                .unwrap();
+        assert_eq!(mirror["profiles"][side.as_str()]["dataId"], home.as_str());
     }
 
     #[test]

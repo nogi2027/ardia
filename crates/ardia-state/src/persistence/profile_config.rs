@@ -1,9 +1,14 @@
 use super::{DataDir, Limits, session::SessionData, written::Written};
-use crate::{BrowserState, ProfileId, profile_circles};
+use crate::{
+    BrowserState, ProfileId, profile_circles,
+    profiles::{Container, Profile},
+    settings::Settings,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
-const FILE: &str = "profiles.json";
+pub(crate) const FILE: &str = "profiles.json";
 
 #[derive(Serialize, Deserialize)]
 struct Config {
@@ -17,6 +22,10 @@ struct Group {
     spaces: Vec<ProfileId>,
     name: Option<String>,
     icon: Option<String>,
+    #[serde(default)]
+    containers: Option<Vec<Container>>,
+    #[serde(default)]
+    top_apps: BTreeMap<String, String>,
 }
 
 pub(super) fn infer_containers(data: &mut SessionData, missing: bool) {
@@ -34,9 +43,26 @@ pub(super) fn infer_containers(data: &mut SessionData, missing: bool) {
 }
 
 pub(crate) fn restore(dir: &DataDir, data: &mut SessionData) {
-    if !data.settings.spaces_enabled {
-        return;
+    if data.settings.spaces_enabled {
+        restore_profiles(dir, &mut data.settings, data.profiles.values_mut());
     }
+}
+
+pub(crate) fn enable(dir: &DataDir, state: &mut BrowserState) {
+    restore_profiles(
+        dir,
+        Arc::make_mut(&mut state.settings),
+        Arc::make_mut(&mut state.profiles)
+            .values_mut()
+            .map(Arc::make_mut),
+    );
+}
+
+fn restore_profiles<'a>(
+    dir: &DataDir,
+    settings: &mut Settings,
+    profiles: impl Iterator<Item = &'a mut Profile>,
+) {
     let Ok(Some(value)) = dir.read_json(FILE, Limits::CONFIG) else {
         return;
     };
@@ -46,22 +72,49 @@ pub(crate) fn restore(dir: &DataDir, data: &mut SessionData) {
     if config.version != 1 {
         return;
     }
+    let mut spaces: std::collections::HashMap<_, _> = profiles.map(|p| (p.id.clone(), p)).collect();
+    let mut seen = std::collections::HashSet::new();
+    if config
+        .profiles
+        .values()
+        .any(|g| !g.spaces.contains(&g.parent) || g.spaces.iter().any(|id| !seen.insert(id)))
+    {
+        return;
+    }
     for (key, group) in config.profiles {
-        if data.settings.local_profile_names.contains_key(&key)
-            || !group.spaces.contains(&group.parent)
-            || !group.spaces.iter().any(|id| {
-                data.profiles
-                    .get(id)
-                    .is_some_and(|p| p.data_id.as_deref().unwrap_or(id.as_str()) == key)
-            })
+        let id = ProfileId::new(&key);
+        if id.is_incognito()
+            || !spaces.contains_key(&id)
+                && !spaces.values().any(|p| p.data_id.as_deref() == Some(&key))
         {
             continue;
         }
-        if let Some(name) = group.name.filter(|n| !n.trim().is_empty()) {
-            data.settings.local_profile_names.insert(key.clone(), name);
+        let mut present = false;
+        for member in group.spaces {
+            let Some(p) = spaces.get_mut(&member) else {
+                continue;
+            };
+            present = true;
+            p.data_id = (member != id).then(|| key.clone());
+            if let Some(list) = &group.containers {
+                p.containers.clone_from(list);
+            }
+            if let Some(mode) = group.top_apps.get(member.as_str()) {
+                p.share_top_apps = mode == "profile";
+                p.set_global_top_apps(mode == "all");
+            }
         }
-        if let Some(icon) = group.icon {
-            data.settings.local_profile_icons.entry(key).or_insert(icon);
+        if present {
+            for (map, value) in [
+                (&mut settings.local_profile_names, group.name),
+                (&mut settings.local_profile_icons, group.icon),
+            ] {
+                if let Some(value) = value.filter(|v| !v.trim().is_empty()) {
+                    map.insert(key.clone(), value);
+                } else {
+                    map.shift_remove(&key);
+                }
+            }
         }
     }
 }
@@ -84,7 +137,18 @@ pub(crate) fn save(
             spaces: Vec::new(),
             name: state.settings.local_profile_names.get(&key).cloned(),
             icon: state.settings.local_profile_icons.get(&key).cloned(),
+            containers: Some(state.profiles[id].containers.clone()),
+            top_apps: BTreeMap::new(),
         });
+        let profile = &state.profiles[id];
+        let mode = if profile.global_top_apps() {
+            "all"
+        } else if profile.share_top_apps {
+            "profile"
+        } else {
+            "none"
+        };
+        group.top_apps.insert(id.to_string(), mode.to_owned());
         if id.as_str() == key {
             group.parent = id.clone();
         }
@@ -96,8 +160,10 @@ pub(crate) fn save(
     })
     .map_err(|e| e.to_string())?;
     if !written.holds(&bytes) {
-        if let Ok(Some(old)) = dir.read_json(FILE, Limits::CONFIG)
-            && old["version"].as_u64().is_some_and(|v| v > 1)
+        if let Some(old) = dir
+            .read_json(FILE, Limits::CONFIG)
+            .map_err(|e| format!("reading profiles: {e}"))?
+            && old["version"] != 1
         {
             return Ok(());
         }

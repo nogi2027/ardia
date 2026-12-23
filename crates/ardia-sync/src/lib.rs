@@ -1629,6 +1629,7 @@ impl SyncEngine {
             .unwrap_or_else(|| CycleView::new(&self.host, self.host.state()));
         let state = view.state();
         CycleContext {
+            configured: Default::default(),
             removed_profile_keys: Arc::new(links::removed_record_keys(&doc, &inner.scopes, &state)),
             removed_device_keys: Arc::new(links::removed_device_keys(&doc, &inner.scopes)),
             keys: self.keys.keys(),
@@ -1658,7 +1659,7 @@ impl SyncEngine {
         adapters: &mut [Box<dyn ardia_state::sync_engine::Adapter>],
         view: Option<&Arc<CycleView>>,
     ) -> Result<u64, TransportError> {
-        let history = scope != APP_SCOPE;
+        let history = scope.starts_with("p:");
         let quitting = self.quitting.clone();
         let hold = move || quitting.load(Ordering::Acquire);
         let Inner {
@@ -1813,7 +1814,8 @@ impl SyncEngine {
         let hook = self.hooks.lock().snapshot_taken.clone();
         #[cfg(test)]
         hook.into_iter().for_each(|hook| hook());
-        let cx = self.context(&inner, device, Some(&view));
+        let mut cx = self.context(&inner, device, Some(&view));
+        let config_pending = self.sync_profile_config(&mut inner, vault, &mut cx, retiring)?;
         let mut app_list = adapters::app_adapters(&cx, retiring);
         self.sync_one(
             &mut inner,
@@ -1848,7 +1850,7 @@ impl SyncEngine {
                 return Err(TransportError::Failed(problem.to_string()));
             }
         }
-        let mut pending = inner.scopes.get(APP_SCOPE).map_or(0, |s| s.pending);
+        let mut pending = config_pending + inner.scopes.get(APP_SCOPE).map_or(0, |s| s.pending);
         let links_now: Vec<(String, ardia_state::sync::ProfileLink)> = inner
             .doc
             .lock()
@@ -2816,7 +2818,9 @@ fn reseed_one(
             Ok(())
         };
         let mut options = ScopeOptions {
-            expired: (scope != APP_SCOPE).then_some(&expired as &dyn Fn(&str, &Value, i64) -> bool),
+            expired: scope
+                .starts_with("p:")
+                .then_some(&expired as &dyn Fn(&str, &Value, i64) -> bool),
             persist: Some(Box::new(persist)),
             before_durable: Some(Box::new(before_durable)),
             ..ScopeOptions::default()

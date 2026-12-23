@@ -61,6 +61,7 @@ pub(super) fn run<T>(
         app_records: Default::default(),
         memory: Default::default(),
         details: Default::default(),
+        configured: Default::default(),
         removed_profile_keys: Default::default(),
         removed_device_keys: Default::default(),
         keys: None,

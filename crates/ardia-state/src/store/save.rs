@@ -6,6 +6,17 @@ pub(super) enum SessionSaved {
     Unchanged,
 }
 
+pub(super) fn seed_profiles(shared: &Shared, files: &SessionFiles, initial: &BrowserState) {
+    if initial.settings.spaces_enabled
+        && files.target() == session::SESSION
+        && !files.dir().exists(crate::persistence::profile_config::FILE)
+    {
+        let mut queue = shared.queue.lock();
+        queue.dirty.session = true;
+        queue.due = Some(Instant::now());
+    }
+}
+
 pub(super) fn save_dirty(
     dir: &DataDir,
     files: &mut SessionFiles,
@@ -38,23 +49,22 @@ pub(super) fn save_dirty(
             Ok(outcome) => {
                 pin_backup = outcome;
                 let json = state.session_json();
-                match files.write_session(&json, now) {
+                let profiles = if files.target() == session::SESSION
+                    && state.settings.spaces_enabled
+                {
+                    crate::persistence::profile_config::save(dir, state, &mut files.profile_config)
+                } else {
+                    Ok(())
+                };
+                match profiles
+                    .and_then(|_| files.write_session(&json, now).map_err(|e| e.to_string()))
+                {
                     Ok(wrote) => {
                         session_saved = Some(if wrote {
                             SessionSaved::Written
                         } else {
                             SessionSaved::Unchanged
                         });
-                        if files.target() == session::SESSION {
-                            note(
-                                crate::persistence::profile_config::save(
-                                    dir,
-                                    state,
-                                    &mut files.profile_config,
-                                ),
-                                &mut failed.session,
-                            );
-                        }
                         if !unchanged {
                             pin_guard.commit(Arc::clone(state));
                             pin_guard.saved_revision = revision;

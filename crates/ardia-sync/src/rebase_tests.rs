@@ -755,8 +755,41 @@ fn imported_spaces_rebind_after_pairing_and_keep_the_original_data_scope() {
     update_settings(&b, SettingsPatch::new().set("spacesEnabled", true));
     let (owner, side, ws, ss) = shared_import(&a, folder.path());
     let names = serde_json::json!({owner.as_str(): "Personal"});
-    update_settings(&a, SettingsPatch::new().set("localProfileNames", names));
+    update_settings(
+        &a,
+        SettingsPatch::new().set("localProfileNames", names).set(
+            "localProfileIcons",
+            serde_json::json!({owner.as_str(): "symbol:book.fill"}),
+        ),
+    );
+    a.store
+        .dispatch(Action::UpdateProfile {
+            profile: side.clone(),
+            patch: ardia_state::ProfilePatch {
+                global_top_apps: Some(true),
+                share_top_apps: Some(false),
+                ..Default::default()
+            },
+        })
+        .unwrap();
     a.cycles(3);
+    {
+        let inner = a.engine.inner.lock();
+        assert!(
+            inner.scopes[APP_SCOPE]
+                .records
+                .keys()
+                .all(|k| !k.starts_with("pcfg:"))
+        );
+        assert_eq!(
+            inner.scopes["profiles"].records[&format!("pcfg:{ws}")].v["name"],
+            "Personal"
+        );
+        assert_eq!(
+            inner.scopes[APP_SCOPE].records[&format!("share:{ss}")].v["o"],
+            ws
+        );
+    }
     join(&b, folder.path().to_str().unwrap(), &a.words());
     let imported = b.engine.add_remote_profile(&ss).unwrap();
     b.cycles(3);
@@ -764,6 +797,11 @@ fn imported_spaces_rebind_after_pairing_and_keep_the_original_data_scope() {
     let state = b.store.snapshot();
     assert_eq!(data_of(&state, &imported), Some(original.to_string()));
     assert_eq!(local_name(&state, original.as_str()), "Personal");
+    assert_eq!(
+        state.settings.local_profile_icons[original.as_str()],
+        "symbol:book.fill"
+    );
+    assert!(state.profiles[&imported].global_top_apps());
     move_to(&a, &owner, &default_profile());
     a.cycles(3);
     b.cycles(3);
@@ -779,6 +817,7 @@ fn imported_spaces_rebind_after_pairing_and_keep_the_original_data_scope() {
     join(&legacy, folder.path().to_str().unwrap(), &a.words());
     let child = legacy.engine.add_remote_profile(&ss).unwrap();
     legacy.cycles(2);
+    assert!(!legacy.engine.inner.lock().scopes.contains_key("profiles"));
     let linked = &links_to(&legacy, &ws)[0];
     let state = legacy.store.snapshot();
     assert_eq!(state.engine_profile(&child), *linked);
@@ -811,28 +850,29 @@ fn imported_spaces_rebind_after_pairing_and_keep_the_original_data_scope() {
 #[test]
 fn profile_config_ignores_future_versions_and_keeps_legacy_sharing() {
     use super::adapters::{
-        app_adapters,
+        profile_config,
         tests_support::{MemoryTransport, run_cycle},
     };
     let (folder, m) = (tmp(), mac("legacy"));
     let (owner, side, ws, ss) = shared_import(&m, folder.path());
     m.cycles(2);
-    let mut scope = m.engine.inner.lock().scopes[APP_SCOPE].clone();
+    let scope = m.engine.inner.lock().scopes[APP_SCOPE].clone();
     assert!(!scope.records.keys().any(|key| key.starts_with("pcfg:")));
     assert_eq!(scope.records[&format!("share:{ss}")].v["o"], ws);
     update_settings(&m, SettingsPatch::new().set("spacesEnabled", true));
     let cx = m.engine.context(&m.engine.inner.lock(), "legacy", None);
     let transport = MemoryTransport::default();
+    let mut scope = ardia_state::sync_engine::scope::ScopeState::default();
     let key = format!("pcfg:{ss}");
     let future = serde_json::json!({"version":2,"owner":sync_id(&m,&default_profile()).unwrap()});
-    transport.inject("app", "ZZZZ", vec![(&key, future.clone())]);
+    transport.inject(profile_config::SCOPE, "ZZZZ", vec![(&key, future.clone())]);
     for _ in 0..2 {
         run_cycle(
             &transport,
-            "app",
+            profile_config::SCOPE,
             &mut scope,
             "AAAA",
-            app_adapters(&cx, false),
+            profile_config::adapters(&cx),
         );
     }
     assert_eq!(scope.records[&key].v, future);

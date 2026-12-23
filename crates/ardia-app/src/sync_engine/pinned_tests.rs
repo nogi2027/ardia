@@ -125,6 +125,7 @@ impl Device {
             app_records: Arc::new(IndexMap::new()),
             memory: Arc::new(Mutex::new(AdapterMemory::default())),
             details: DeviceDetails::default(),
+            configured: Default::default(),
             removed_profile_keys: Arc::new(Default::default()),
             removed_device_keys: Arc::new(Default::default()),
             keys: None,

@@ -20,12 +20,13 @@ use crate::links::{
     theme_from_record, without_angles,
 };
 
-pub(super) fn profile_extraction(
+fn profile_extraction(
     values: IndexMap<String, Value>,
     cycle: &CycleContext,
     cx: &ExtractContext,
+    mut mine: HashSet<String>,
 ) -> Extraction {
-    let mut mine: HashSet<String> = values.keys().cloned().collect();
+    mine.extend(values.keys().cloned());
     for key in cycle.removed_profile_keys.iter() {
         if let Some(confirmed) = cycle.app_records.get(key)
             && cx.stamp(key) == Some(confirmed.h.as_str())
@@ -220,43 +221,36 @@ impl Adapter for SharedDataAdapter {
     fn extract(&mut self, cx: &ExtractContext) -> Option<Extraction> {
         let state = self.cx.view.state();
         let all = self.cx.doc.lock().profiles.clone();
-        let synced = |id: &str| {
-            state.profiles.contains_key(&ProfileId::new(id))
-                && all
-                    .get(id)
-                    .is_some_and(|l| l.enabled && l.extra.get("retire") != Some(&Value::Bool(true)))
-        };
         let mut values = IndexMap::new();
+        let mut detached = HashSet::new();
         for (id, link) in &all {
-            let owner = state
-                .profiles
-                .get(&ProfileId::new(id.as_str()))
-                .and_then(|p| p.data_id.clone());
-            let Some(owner) = owner else { continue };
-            if !synced(id)
-                || ardia_state::profile_circles::owns_shared_data(
-                    &state,
-                    &ProfileId::new(id.as_str()),
-                )
-                || owner == *id
-                || !all.contains_key(&owner)
-                || !state.profiles.contains_key(&ProfileId::new(owner.as_str()))
-            {
+            let space = ProfileId::new(id.as_str());
+            if !super::profile_config::active(link) || !state.profiles.contains_key(&space) {
                 continue;
             }
             let key = format!("{SHARE}{}", link.sync_id);
+            let mirror =
+                state.settings.spaces_enabled && self.cx.configured.contains(&link.sync_id);
+            let owner = state.profiles[&space].data_id.as_ref();
+            if owner.is_none() || ardia_state::profile_circles::owns_shared_data(&state, &space) {
+                if mirror && cx.known(&key) {
+                    detached.insert(key);
+                }
+                continue;
+            }
+            let Some(owner) = owner.filter(|owner| {
+                **owner != *id
+                    && all.contains_key(*owner)
+                    && state.profiles.contains_key(&ProfileId::new(owner.as_str()))
+            }) else {
+                continue;
+            };
             let removed_elsewhere = cx.known(&key) && cx.remote(&key).is_some_and(Value::is_null);
-            let config = format!("{}{}", super::profile_config::PREFIX, link.sync_id);
-            let moved = state.settings.spaces_enabled
-                && !cx.state().unapplied.contains(&config)
-                && cx
-                    .base(&config)
-                    .is_some_and(|old| old["version"] == 1 && old["owner"] != all[&owner].sync_id);
-            if moved || removed_elsewhere || !cx.known(&key) {
-                values.insert(key, json!({ "o": all[&owner].sync_id }));
+            if mirror || removed_elsewhere || !cx.known(&key) {
+                values.insert(key, json!({ "o": all[owner].sync_id }));
             }
         }
-        Some(profile_extraction(values, &self.cx, cx))
+        Some(profile_extraction(values, &self.cx, cx, detached))
     }
 
     fn apply(
@@ -319,7 +313,7 @@ impl Adapter for ProfilesAdapter {
             }
             values.insert(format!("{PROFILE}{}", link.sync_id), Value::Object(record));
         }
-        Some(profile_extraction(values, &self.cx, cx))
+        Some(profile_extraction(values, &self.cx, cx, HashSet::new()))
     }
 
     fn apply(
@@ -454,7 +448,7 @@ impl Adapter for ProfileThemesAdapter {
                 values.insert(angle_key, angles);
             }
         }
-        Some(profile_extraction(values, &self.cx, cx))
+        Some(profile_extraction(values, &self.cx, cx, HashSet::new()))
     }
 
     fn apply(
@@ -571,7 +565,7 @@ impl Adapter for ProfileFlagAdapter {
                 values.insert(key, json!({ "on": on }));
             }
         }
-        Some(profile_extraction(values, &self.cx, cx))
+        Some(profile_extraction(values, &self.cx, cx, HashSet::new()))
     }
 
     fn apply(
@@ -592,6 +586,9 @@ impl Adapter for ProfileFlagAdapter {
             records,
         );
         for (id, link) in applied {
+            if matches!(self.flag, Flag::TopApps) && self.cx.configured.contains(&link.sync_id) {
+                continue;
+            }
             let key = format!("{prefix}{}", link.sync_id);
             if !changed.contains(&key) {
                 continue;

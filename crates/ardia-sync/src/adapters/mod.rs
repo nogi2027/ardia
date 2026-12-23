@@ -143,6 +143,7 @@ pub struct CycleContext {
     pub device_id: String,
     pub device_name: String,
     pub app_records: Arc<IndexMap<String, SyncRecord>>,
+    pub configured: Arc<std::collections::HashSet<String>>,
     pub memory: Arc<Mutex<AdapterMemory>>,
     pub details: DeviceDetails,
     pub removed_profile_keys: Arc<std::collections::HashSet<String>>,
@@ -565,11 +566,6 @@ fn app_adapter_list(cx: &CycleContext) -> Vec<Box<dyn Adapter>> {
         list.push(from_session(settings::adapter(cx)));
     }
     list.push(Box::new(app::SharedDataAdapter::new(cx)));
-    if cx.view.state().settings.spaces_enabled {
-        list.push(from_session(Box::new(profile_config::ProfileConfig(
-            cx.clone(),
-        ))));
-    }
     list.push(from_session(Box::new(app::ProfilesAdapter::new(cx))));
     list.push(from_session(Box::new(app::ProfileThemesAdapter::new(cx))));
     list.push(from_session(Box::new(app::ProfileFlagAdapter::top_apps(
