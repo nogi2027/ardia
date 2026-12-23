@@ -3,6 +3,14 @@ use crate::model::Millis;
 use crate::persistence::PersistError;
 
 impl SessionFiles {
+    pub fn target(&self) -> &str {
+        &self.target
+    }
+
+    pub fn dir(&self) -> &super::DataDir {
+        &self.dir
+    }
+
     pub fn holds(&self, json: &str) -> bool {
         !self.keep_aside
             && !self.target_unusable

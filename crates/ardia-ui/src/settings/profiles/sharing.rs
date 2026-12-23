@@ -206,3 +206,53 @@ pub(super) fn identity_pills(
         })
         .collect()
 }
+
+pub fn description(view: &SettingsWindowView, id: &str) -> Option<String> {
+    let state = &view.state;
+    let profile = selected_profile(view)?;
+    let sharing = profile_circles::shared_with(state, &profile).len() > 1;
+    match id {
+        "profiles.icon" => state
+            .profile(profile.as_str())?
+            .icon
+            .as_deref()
+            .map(|icon| icon_title(Some(icon))),
+        "profiles.syncThisProfile" if sharing => Some(
+            "Its tabs sync here; the data it shares syncs with the profile that owns it."
+                .to_owned(),
+        ),
+        "profiles.clearBrowsingData" => Some(if sharing {
+            "History, cookies, site data and cached files, for every profile that shares them."
+                .to_owned()
+        } else {
+            "History, cookies, site data and cached files for this profile.".to_owned()
+        }),
+        "profiles.deleteProfile" if state.settings.spaces_enabled => Some(
+            if state.profile_order.len() <= 1 {
+                "You can't delete your only Space."
+            } else if profile_circles::owns_shared_data(state, &profile) {
+                "Other Spaces depend on this Space for their browsing data. Remove them first."
+            } else if sharing {
+                "Removes this Space and its tabs. Your profile stays."
+            } else {
+                "This is the last Space in this profile. To remove both, go to Profiles."
+            }
+            .to_owned(),
+        ),
+        "profiles.deleteProfile" => Some(if state.profile_order.len() <= 1 {
+            "You can't delete your only profile.".to_owned()
+        } else if sharing {
+            "Removes its tabs. The data it shares stays.".to_owned()
+        } else {
+            "Removes its tabs, history, bookmarks and site data.".to_owned()
+        }),
+        "profiles.shareTopApps" => Some(
+            if profile_circles::data_sharing_profile_ids(state).is_empty() {
+                "For profiles that share data with another. None do yet.".to_owned()
+            } else {
+                "For profiles that share data: the same Top Apps, one live page each.".to_owned()
+            },
+        ),
+        _ => None,
+    }
+}

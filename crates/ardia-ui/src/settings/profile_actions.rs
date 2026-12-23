@@ -24,6 +24,22 @@ pub(super) fn menu_titles(spaces: bool) -> (&'static str, &'static str, &'static
 }
 
 impl SettingsWindowView {
+    pub(super) fn open_rename(
+        &mut self,
+        profile: ardia_state::ProfileId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let name = self.rename_text(&profile);
+        self.rename_sheet = Some(profile);
+        self.rename_input
+            .update(cx, |input, cx| input.set_text(name, true, cx));
+        cx.defer_in(window, |view, window, cx| {
+            crate::primitives::text_input::focus_input(&view.rename_input, window, cx);
+        });
+        cx.notify();
+    }
+
     pub(super) fn rename_text(&self, profile: &ProfileId) -> String {
         match &self.profile_edit {
             Some(ProfileEdit::Rename(owner)) => local_name(&self.state, owner),

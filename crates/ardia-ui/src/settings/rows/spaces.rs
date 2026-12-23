@@ -1,6 +1,19 @@
 use super::*;
 
 impl Pane {
+    pub const fn icon(self) -> Icon {
+        match self {
+            Pane::General => Icon::Gear,
+            Pane::Profiles => Icon::PersonPair,
+            Pane::Spaces | Pane::Tabs => Icon::Tabs,
+            Pane::Appearance => Icon::HalfCircle,
+            Pane::Automations => Icon::Wand,
+            Pane::Plugins => Icon::Puzzle,
+            Pane::Shortcuts => Icon::Keyboard,
+            Pane::Advanced => Icon::Sliders,
+        }
+    }
+
     pub fn index(self) -> usize {
         Self::ALL
             .iter()

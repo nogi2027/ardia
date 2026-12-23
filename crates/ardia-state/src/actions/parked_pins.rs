@@ -34,7 +34,7 @@ pub(super) fn skip_mirrors(
                 let home = saved
                     .pinned_url
                     .as_deref()
-                    .filter(|url| !url.is_empty())
+                    .filter(|url| !crate::tabs::is_blank_address(url))
                     .unwrap_or(&saved.url);
                 pin_mirror::pin_home(tab) == home
                     && tab.container_id == saved.container_id
@@ -50,4 +50,18 @@ pub(super) fn skip_mirrors(
 
         true
     });
+}
+
+impl Tx<'_> {
+    pub(super) fn restore_window_pins(&mut self) {
+        for id in self.s.window_order.clone().iter() {
+            if let Some(w) = self.s.windows.get(id)
+                && w.kind == WindowKind::Main
+                && self.s.persisted.parked_pins.contains_key(&w.profile_id)
+            {
+                let profile = w.profile_id.clone();
+                self.adopt_parked_pins(id, &profile);
+            }
+        }
+    }
 }

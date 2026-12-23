@@ -287,7 +287,6 @@
     "crates/ardia-ui/src/primitives/virtual_list.rs remembered_with_prefix",
     "crates/ardia-ui/src/primitives/virtual_list.rs visible_items",
     "crates/ardia-ui/src/profiles/layer.rs picking_for",
-    "crates/ardia-ui/src/profiles/layer.rs set_share",
     "crates/ardia-ui/src/report/mod.rs can_send",
     "crates/ardia-ui/src/settings/destination.rs other_engines",
     "crates/ardia-ui/src/settings/mod.rs flashed",

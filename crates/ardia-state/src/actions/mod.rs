@@ -1045,20 +1045,9 @@ impl BrowserState {
     pub(crate) fn settled_at_load(mut self, now: Millis) -> BrowserState {
         let empty = BrowserState::default();
         let ids = IdGen::with_launch(format!("{}s", crate::ids::to_base36(now.max(0) as u64)));
-        let active_windows: Vec<(WindowId, ProfileId)> = self
-            .window_order
-            .iter()
-            .filter_map(|id| self.windows.get(id))
-            .filter(|w| w.kind == WindowKind::Main)
-            .map(|w| (w.id.clone(), w.profile_id.clone()))
-            .collect();
         let mut tx = Tx::new(&mut self, now, &ids);
         tx.prepare_spaces();
-        for (window, profile) in &active_windows {
-            if tx.s.persisted.parked_pins.contains_key(profile) {
-                tx.adopt_parked_pins(window, profile);
-            }
-        }
+        tx.restore_window_pins();
         tx.window_restore = Some(WindowRestore::Session);
         tx.settle_pins(&empty, &HashSet::new());
         match tx.s.settings.on_launch() {

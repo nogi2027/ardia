@@ -101,19 +101,6 @@ impl Pane {
             Pane::Advanced => "slider.horizontal.3",
         }
     }
-
-    pub const fn icon(self) -> Icon {
-        match self {
-            Pane::General => Icon::Gear,
-            Pane::Profiles => Icon::PersonPair,
-            Pane::Spaces | Pane::Tabs => Icon::Tabs,
-            Pane::Appearance => Icon::HalfCircle,
-            Pane::Automations => Icon::Wand,
-            Pane::Plugins => Icon::Puzzle,
-            Pane::Shortcuts => Icon::Keyboard,
-            Pane::Advanced => Icon::Sliders,
-        }
-    }
 }
 
 mod spaces;

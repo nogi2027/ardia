@@ -729,14 +729,6 @@ impl SessionFiles {
         }
     }
 
-    pub fn target(&self) -> &str {
-        &self.target
-    }
-
-    pub fn dir(&self) -> &DataDir {
-        &self.dir
-    }
-
     pub fn keeps_aside(&self) -> bool {
         self.keep_aside
     }

@@ -430,15 +430,10 @@ pub struct ContainerMark {
 }
 
 pub fn container_of<'a>(state: &'a BrowserState, tab: &Tab) -> Option<&'a Container> {
-    if !state.settings.containers_enabled {
-        return None;
-    }
-    let id = tab.container_id.as_ref()?;
+    state.settings.containers_enabled.then_some(())?;
     state
         .profile(tab.profile_id.as_str())?
-        .containers
-        .iter()
-        .find(|container| &container.id == id)
+        .container(tab.container_id.as_ref()?)
 }
 
 pub fn container_mark(state: &BrowserState, tab: &Tab) -> Option<ContainerMark> {

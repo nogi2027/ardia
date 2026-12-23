@@ -31,6 +31,8 @@ use crate::settings::memo::{Listed, Memos, Same, SameArc, group_piece, wrapped};
 use crate::settings::rows::{self, Act, Control, Custom, Pane, Row};
 use crate::settings::shortcut_rows::{command_rows, expanded_rows, menu_anchor};
 
+mod profile_controls;
+pub use profile_controls::{rename_sheet, title_of};
 mod shortcut_names;
 
 use crate::settings::subpages::Preferences;
@@ -658,22 +660,6 @@ pub fn description(view: &SettingsWindowView, row: &Row) -> Option<SharedString>
         None if row.explained => Some(rows::shown_keys(row.description)),
         None => None,
     }
-}
-
-pub fn title_of(view: &SettingsWindowView, row: &Row) -> SharedString {
-    rows::shown_keys(match (row.id, view.state.settings.spaces_enabled) {
-        ("profiles.spacesFollowAppearance", true) => "Space colors follow the theme",
-        ("profiles.mouseButtonsSwitchProfiles", true) => {
-            "Switch Spaces with the mouse’s back and forward buttons"
-        }
-        ("profiles.name", true) => "Space name",
-        ("profiles.defaultProfile", true) => "Default Space",
-        ("profiles.deleteProfile", true) => "Delete Space",
-        ("profiles.syncThisProfile", true) => "Sync this Space",
-        ("profiles.showProfileDots", true) => "Show the Space switcher in the sidebar",
-        ("general.version", _) => return crate::settings::updates::version_title(view),
-        _ => row.title,
-    })
 }
 
 fn version_details(view: &SettingsWindowView) -> AnyElement {
@@ -3252,51 +3238,6 @@ pub fn kept_site_rows(view: &SettingsWindowView) -> Vec<AnyElement> {
                 .into_any_element()
         })
         .collect()
-}
-
-pub fn rename_sheet(view: &SettingsWindowView) -> AnyElement {
-    use crate::primitives::sheets::{Dialog, dialog_actions, dialog_title};
-    use crate::primitives::tokens::SheetSize;
-    let p = view.look.p;
-    use super::profile_actions::ProfileEdit;
-    let (title, confirm) = match &view.profile_edit {
-        Some(ProfileEdit::Create | ProfileEdit::Move) => ("New Profile", "Create"),
-        None if view.state.settings.spaces_enabled => ("Rename Space", "Rename"),
-        _ => ("Rename Profile", "Rename"),
-    };
-    Dialog::sheet("rename-sheet", SheetSize::S, &p)
-        .on_dismiss(view.emit.dismiss(Msg::Command(SharedString::new_static(
-            "settings:sheetClose",
-        ))))
-        .child(dialog_title(title, None, None, &p))
-        .child(
-            crate::primitives::controls::text_field(&view.rename_input, &p, false)
-                .debug_selector(|| "rename-field".into())
-                .mt(px(space::L)),
-        )
-        .child(dialog_actions(
-            None,
-            None,
-            [
-                PushButton::new("rename-cancel", "Cancel", &p)
-                    .on_click(view.emit.click(Msg::Command(SharedString::new_static(
-                        "settings:sheetClose",
-                    ))))
-                    .into_any_element(),
-                div()
-                    .debug_selector(|| "rename-save".into())
-                    .child(
-                        PushButton::new("rename-save", confirm, &p)
-                            .kind(ButtonKind::Primary)
-                            .on_click(view.emit.click(Msg::Command(SharedString::new_static(
-                                "settings:renameSave",
-                            )))),
-                    )
-                    .into_any_element(),
-            ],
-            &p,
-        ))
-        .into_any_element()
 }
 
 pub fn kept_site_sheet(view: &SettingsWindowView, error: Option<&'static str>) -> AnyElement {
